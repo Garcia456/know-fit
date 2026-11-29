@@ -9,6 +9,7 @@ defaultTest:
   assert:
     # ① 意图必须真的落到 knowledge —— 否则这条测的不是知识链路
     - type: javascript
+      metric: intent
       value: |
         const r = JSON.parse(output);
         const pass = r.intent === 'knowledge';
@@ -16,6 +17,7 @@ defaultTest:
 
     # ② 调用次数落在代码允许的范围内（3–5 次 LLM、各 1 次 embed / rerank）
     - type: javascript
+      metric: call_count
       value: |
         const r = JSON.parse(output);
         const c = r.usage.calls;
@@ -29,6 +31,7 @@ defaultTest:
 
     # ③ 三条分阶段费用都出得来（单价表认得出这些模型）
     - type: javascript
+      metric: cost_complete
       value: |
         const r = JSON.parse(output);
         const missing = [];

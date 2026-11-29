@@ -15,6 +15,7 @@ defaultTest:
   assert:
     # ① hit@5：top-5 命中任意一条已标注的期望源
     - type: javascript
+      metric: retrieval_hit_at_5
       value: |
         const r = JSON.parse(output);
         const got = r.candidates.map((c) => c.source_id);
@@ -28,6 +29,7 @@ defaultTest:
         };
     # ② 多样性：top-5 至少 3 个不同来源（degraded / 候选不足时另记）
     - type: javascript
+      metric: retrieval_source_diversity
       value: |
         const r = JSON.parse(output);
         const distinct = new Set(r.candidates.map((c) => c.source_id)).size;
@@ -39,6 +41,7 @@ defaultTest:
         };
     # ③ 配额生效：未回填时单源不得超过上限
     - type: javascript
+      metric: retrieval_source_quota
       value: |
         const r = JSON.parse(output);
         const cap = r.meta.max_per_source ?? 0;
@@ -52,6 +55,7 @@ defaultTest:
         return { pass: max <= cap, score: max <= cap ? 1 : 0, reason: `单源最多 ${max} 片，上限 ${cap}` };
     # ④ 推日专属命中：去掉三分化①（万能源）后仍命中至少一条
     - type: javascript
+      metric: retrieval_split_specific_hit
       value: |
         if (context.vars.split !== '推日') return { pass: true, score: 1, reason: '非推日，不参与本项' };
         const r = JSON.parse(output);

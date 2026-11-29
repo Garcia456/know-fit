@@ -354,6 +354,7 @@ Demo 是共享的只读实例：限流 30 次 / 10 秒，不写请求日志与�
 | `pnpm rag:doctor` | 生产 / 本机检索体检脚本 |
 | `pnpm rag:eval` | RAG 端到端评测 |
 | `pnpm rag:retrieval:eval` | 检索层评测 |
+| `pnpm --filter @know-fit/api eval:report` | 汇总本地评测指标、token 与费用 |
 
 > 视频、音轨、转写与评测数据留在你的环境里，仓库只带代码、白名单模板与替身 fixture。你可以换成自己的博主清单，也可以把同一套链路接到别的语料。
 
@@ -504,8 +505,8 @@ docker compose --env-file deploy/.env.production -f compose.prod.yml up -d
 - **离线可验证**：LLM、embedding、rerank、ASR、采集都有 fake provider；CI 不需要任何密钥，也不联网。
 - **黄金用例**：容量与有效组数的期望值是手算的，不是另一个实现的输出；对不上就当场失败。
 - **响应泄漏断言**：运行期把知识片全文切成 60 字窗口建哈希，递归扫描 API 返回的 JSON；命中即 500。契约层另有字段名约束，路由层禁止直接 import schema。
-- **评测脚手架**：`apps/api/evals/` 下有 claim-type、RAG、检索、turn-cost 四组 promptfoo / 脚本评测；用你自己的数据即可复现。
-- **成本可观测**：每轮记录 LLM、embedding、rerank 的用量；`turn-cost` 评测按轮汇总，便于对比模型与检索参数。
+- **评测脚手架**：`apps/api/evals/` 下有 claim-type、RAG、检索、turn-cost、turn-usage 五组 promptfoo / 脚本评测；用你自己的数据即可复现。`eval:report` 把本地结果汇总成指标、token 与费用（元）报告（写到 `docs/evals/`，本地快照，不随仓库发布）。
+- **成本可观测**：每轮记录 LLM、embedding、rerank 的用量；`turn-cost` 与 `turn-usage` 评测按轮汇总，便于对比模型与检索参数。
 - **安全默认值**：会话 Cookie、按路由限流、开放注册、API 安全响应头、知识平台授权；敏感密钥只从环境变量注入，不进镜像。
 
 ---

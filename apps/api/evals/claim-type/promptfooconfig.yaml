@@ -15,6 +15,7 @@ defaultTest:
   assert:
     # 第一层（确定性）：输出里能解析出三类之一的 claim_type
     - type: javascript
+      metric: claim_type_structure
       value: |
         const raw = output.trim();
         const matches = [...raw.matchAll(/\{[^{}]*\}/g)];
@@ -27,6 +28,7 @@ defaultTest:
         }
     # 第二层（确定性）：只比「可引用 / 不可引用」——唯一可引用的是「陈述」
     - type: javascript
+      metric: claim_type_gate
       value: |
         const CITABLE = ['陈述'];
         const expected = String(context.vars.expected || '').trim();

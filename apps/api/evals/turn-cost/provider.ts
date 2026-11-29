@@ -18,10 +18,10 @@ import { SINGLE_USER_ID } from '../../src/graph/state.js';
 import { buildKnowledgeQuery } from '../../src/graph/turn.js';
 import { createLlmClient } from '../../src/llm/index.js';
 import { INTENT_SYSTEM } from '../../src/llm/prompts.js';
-import { createUsageRecorder, summarizeUsage, type UsageRecorder } from '../../src/llm/usage.js';
+import { createUsageRecorder } from '../../src/llm/usage.js';
 import { answerKnowledge } from '../../src/knowledge/service.js';
 import { closeDb } from '../../src/services/pool.js';
-import { totalCost } from './prices.js';
+import { summarizeEvalUsage, usageProviderFields } from '../lib/usage.js';
 
 interface TurnCostConfig {
   /** 用户 id；默认真库里的 demo 账号（要有可检索平台授权） */
@@ -72,7 +72,8 @@ export default class TurnCostProvider implements ApiProvider {
         usage,
       });
 
-      const summary = summarize(usage);
+      const summary = summarizeEvalUsage(usage);
+      const fields = usageProviderFields(summary, Date.now() - startedAt);
       return {
         output: JSON.stringify({
           intent: intent.intent,
@@ -82,23 +83,11 @@ export default class TurnCostProvider implements ApiProvider {
           usage: summary,
         }),
         // 🔴 单位是元（人民币），不是美元
-        cost: summary.cost.total ?? undefined,
-        latencyMs: Date.now() - startedAt,
-        tokenUsage: {
-          prompt: summary.input_tokens ?? undefined,
-          completion: summary.output_tokens ?? undefined,
-          total: (summary.input_tokens ?? 0) + (summary.output_tokens ?? 0),
-          numRequests: summary.calls.total,
-        },
+        cost: fields.cost,
+        latencyMs: fields.metadata.latency_ms,
+        tokenUsage: fields.tokenUsage,
         metadata: {
-          latency_ms: Date.now() - startedAt,
-          calls: summary.calls,
-          cost_llm: summary.cost.llm,
-          cost_embedding: summary.cost.embedding,
-          cost_rerank: summary.cost.rerank,
-          cost_total: summary.cost.total,
-          cost_incomplete: summary.cost.incomplete,
-          unknown_models: summary.unknownModels,
+          ...fields.metadata,
           has_source: card.has_source,
           claims: card.claims.length,
           citations: card.citations.length,
@@ -110,27 +99,4 @@ export default class TurnCostProvider implements ApiProvider {
       await closeDb();
     }
   }
-}
-
-interface MeasureSummary {
-  input_tokens: number | null;
-  output_tokens: number | null;
-  calls: { llm: number; embedding: number; rerank: number; total: number };
-  cost: ReturnType<typeof totalCost>;
-  unknownModels: string[];
-}
-
-function summarize(usage: UsageRecorder): MeasureSummary {
-  const entries = usage.snapshot();
-  const byStage = summarizeUsage(entries);
-  const cost = totalCost(entries);
-  return {
-    input_tokens: byStage.input_tokens,
-    output_tokens: byStage.output_tokens,
-    calls: { ...byStage.calls, total: entries.length },
-    cost,
-    unknownModels: [
-      ...new Set([...cost.llm.unknown_models, ...cost.embedding.unknown_models, ...cost.rerank.unknown_models]),
-    ],
-  };
 }

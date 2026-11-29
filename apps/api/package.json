@@ -26,6 +26,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:migrate:prod": "node dist/db/migrate.js",
     "turn:cost:eval": "node evals/turn-cost/run.mjs",
+    "eval:report": "node --disable-warning=ExperimentalWarning evals/report.mjs",
     "metrics:recovery": "node --env-file-if-exists=../../.env --import tsx src/metrics/recovery-cli.ts"
   },
   "dependencies": {
