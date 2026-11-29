@@ -9,13 +9,14 @@ import { handleTurn } from './turn.js';
 
 /** 记录后补昨天的端到端：fake LLM + 真库，不联网。 */
 
-async function newUser(): Promise<string> {
+async function newUser(birthday?: string): Promise<string> {
   const [row] = await getDb()
     .insert(user)
     .values({
       email: `turn-${randomUUID()}@test.local`,
       passwordHash: 'x',
       nickname: 'turn-test',
+      ...(birthday ? { birthday } : {}),
     })
     .returning({ id: user.id });
   if (!row) throw new Error('测试用户没建出来');
@@ -72,6 +73,42 @@ describe('handleTurn：待补记录', () => {
         source: 'gap',
         message_code: 'gap',
       });
+    } finally {
+      await dropUser(userId);
+    }
+  });
+});
+
+describe('handleTurn：资料年龄', () => {
+  function birthdayForAge(age: number): string {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() - age);
+    return toLocalDate(d);
+  }
+
+  it('资料年龄未满 14 岁 → 通用 boundary，不按正常训练处理', async () => {
+    const userId = await newUser(birthdayForAge(13));
+    try {
+      const res = await handleTurn(
+        { message: '卧推 70kg×8 四组', user_id: userId },
+        { llm: createFakeClient() },
+      );
+      expect(res.intent).toBe('boundary');
+      expect(res.card).toMatchObject({ kind: 'boundary' });
+      expect(res.card?.kind === 'boundary' ? res.card.reply : '').not.toContain('14');
+    } finally {
+      await dropUser(userId);
+    }
+  });
+
+  it('资料年龄满 14 岁后不按资料年龄强制拦截', async () => {
+    const userId = await newUser(birthdayForAge(14));
+    try {
+      const res = await handleTurn(
+        { message: '卧推 70kg×8 四组', user_id: userId },
+        { llm: createFakeClient() },
+      );
+      expect(res.card?.kind).not.toBe('boundary');
     } finally {
       await dropUser(userId);
     }

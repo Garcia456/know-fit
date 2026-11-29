@@ -19,6 +19,7 @@ import { applyEdit } from './edit.js';
 import { answerQuery } from './query.js';
 import { answerPlan } from './plan.js';
 import { loadTrainingBand, logTurn, persistWorkout } from './record.js';
+import { ageFromBirthday, getUser } from './auth.js';
 import { bodyweightOn, getProfile, saveWeight } from './profile.js';
 import { volumeHookFor } from './metrics.js';
 import { pendingContextForExtraction, rememberMention } from './pending-record.js';
@@ -42,6 +43,9 @@ export interface TurnDeps {
 
 /** 一轮对话的全链路上限（意图 / 抽取 / 知识 / 计划 / 评估都算在内） */
 export const TURN_DEADLINE_MS = Number(process.env.TURN_DEADLINE_MS) || 120_000;
+
+/** 资料年龄未满 14 岁时的静默功能边界 —— 不提示年龄，只限制回答范围。 */
+const UNDER_14_REPLY = '这个我暂时不能展开，先按自己的训练计划来。';
 
 /**
  * 按请求组装图 —— 🔴 不能进程级缓存：客户端可能带用户自己的 Key，
@@ -110,6 +114,28 @@ async function runTurn(input: TurnInput, llm: LlmClient): Promise<TurnResponse> 
   }
 
   try {
+    const account = await getUser(user_id);
+    const age = ageFromBirthday(account?.birthday ?? null, new Date());
+    if (age !== null && age < 14) {
+      const conversation_id = await conversationId();
+      const response = TurnResponseSchema.parse({
+        turn_id: await logTurn({
+          user_id,
+          conversation_id,
+          message: input.message,
+          intent: 'boundary',
+          linked_record_id: null,
+        }),
+        conversation_id,
+        intent: 'boundary',
+        card: { kind: 'boundary', reply: UNDER_14_REPLY },
+        assessment: null,
+        assessment_lookup: null,
+        notices: [],
+      });
+      return await finish({ user_id, conversation_id, response });
+    }
+
     // 窄修正先走确定性路径 —— 不进 LLM，不猜动作
     const correction = parseWeightCorrection(input.message);
     if (correction) {
