@@ -1,40 +1,7 @@
 {
   "$schema_version": "1",
-  "_说明": "采集只认这份清单 —— 没有「发现」这个动作。creators = 白名单博主（代码遍历其近 max_items 条作品，按 kind==video 过滤后客户端截断）；videos = 钉住某几条（遍历拿不到的，用它兜底，且它不查下面的排除词）。exclude_title_keywords = 标题里命中就跳过（挡推广片用：列表项没有「这是广告」这个字段，只能拿标题猜 —— 会误伤，词表请按你自己的判断维护）。字段：creators[].profile_url / creator / topic_domain / max_items；videos[].platform_video_key / creator / title / original_url / topic_domain。topic_domain 是归的知识域（例：训练动作 / 训练量 / 饮食）。填完跑 pnpm kb:smoke 复核转写是不是口播。",
+  "_说明": "采集只认这份清单 —— 没有「发现」这个动作。creators = 白名单博主（代码遍历其近 max_items 条作品，按 kind==video 过滤后客户端截断）；videos = 钉住某几条（遍历拿不到的，用它兜底，且它不查下面的排除词）。exclude_title_keywords = 标题里命中就跳过（挡推广片用：列表项没有「这是广告」这个字段，只能拿标题猜 —— 会误伤，词表请按你自己的判断维护）。字段：creators[].profile_url / creator / topic_domain / max_items；videos[].platform_video_key / creator / title / original_url / topic_domain。topic_domain 是归的知识域（例：训练动作 / 训练量 / 饮食）。填完跑 pnpm kb:smoke 复核转写是不是口播。⚠️ 每个字段都必须非空；没填完之前 kb:ingest 会以「白名单是空的」退出，这是预期行为。",
   "exclude_title_keywords": ["宠粉", "福利", "好物", "抽奖", "商务", "广告"],
-  "creators": [
-    {
-      "creator": "",
-      "profile_url": "",
-      "topic_domain": "",
-      "max_items": 20
-    },
-    {
-      "creator": "",
-      "profile_url": "",
-      "topic_domain": "",
-      "max_items": 10
-    },
-    {
-      "creator": "",
-      "profile_url": "",
-      "topic_domain": "",
-      "max_items": 20
-    },
-    {
-      "creator": "",
-      "profile_url": "",
-      "topic_domain": "",
-      "max_items": 10
-    }
-  ],
-  "videos": [
-    {
-      "platform_video_key": "",
-      "creator": "",
-      "title": "",
-      "original_url": "",
-      "topic_domain": ""
-    }
-  ]
+  "creators": [],
+  "videos": []
 }
