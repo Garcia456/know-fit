@@ -4,7 +4,7 @@
  *
  * 两个全新账号，走 HTTP + 裸 SQL：
  *   A. 「昨天练了胸」空抽取 → 下一句无日期补细节 → 落到昨天、split=胸
- *   B. 今天记完、昨天空白 → 返回 backfill 提示 → 点「休息」→ day_status=rest
+ *   B. 第一条训练不追问昨天；补一条更早训练史后，今天记完 → 返回 backfill 提示 → 点「休息」→ day_status=rest
  *   C. GET /api/day-states 能读回休息日
  *
  * 🔴 假定 server 跑在 fake provider（check-dev.sh 显式设）。本脚本不联网、不需要 key。
@@ -32,10 +32,14 @@ function dateKey(d) {
   return `${y}-${m}-${day}`;
 }
 
-function yesterdayKey() {
+function daysAgoKey(days) {
   const d = new Date();
-  d.setDate(d.getDate() - 1);
+  d.setDate(d.getDate() - days);
   return dateKey(d);
+}
+
+function yesterdayKey() {
+  return daysAgoKey(1);
 }
 
 async function call(path, init = {}, cookie = '') {
@@ -125,15 +129,28 @@ try {
     bad(`裸 SQL：期望 ${yesterdayKey()} / 胸，实为 ${JSON.stringify(aRow)}`);
   }
 
-  // ── B. 今天记完、昨天空白 → 补记提示 ─────────────────────────────
-  console.log('\n— B. 记录后给昨天空白一个补记提示 —');
+  // ── B. 第一条不提示；有训练史后今天记完、昨天空白 → 补记提示 ─────
+  console.log('\n— B. 第一条不追问；有训练史后给昨天空白一个补记提示 —');
   const b = await newAccount('gap');
   if (!b) throw new Error('B 账号没建出来');
   users.push(b.id);
 
-  const recorded = await turn(RECORD, b.cookie);
-  if (recorded?.card?.kind === 'workout') ok('今天记录落成 workout 卡');
-  else bad(`今天记录应为 workout 卡，实为 ${recorded?.card?.kind}`);
+  const firstRecord = await turn(RECORD, b.cookie);
+  if (firstRecord?.card?.kind === 'workout') ok('第一条训练落成 workout 卡');
+  else bad(`第一条训练应为 workout 卡，实为 ${firstRecord?.card?.kind}`);
+  if (!firstRecord?.backfill) ok('第一条训练不追问昨天');
+  else bad(`第一条训练不应有补记提示：${JSON.stringify(firstRecord.backfill)}`);
+
+  // 补一条更早的训练史：模拟账号不是首次使用，昨天仍是空白。
+  await client.query(
+    `insert into workout_session (user_id, date, split_label, status, missing_fields)
+     values ($1, $2, '背日', 'complete', '{}')`,
+    [b.id, daysAgoKey(2)],
+  );
+
+  const recorded = await turn(RECORD, b.cookie, firstRecord?.conversation_id);
+  if (recorded?.card?.kind === 'workout') ok('有训练史后，今天记录落成 workout 卡');
+  else bad(`有训练史后，今天记录应为 workout 卡，实为 ${recorded?.card?.kind}`);
 
   const prompt = recorded?.backfill;
   if (prompt?.target_date === yesterdayKey() && prompt?.source === 'gap') {
