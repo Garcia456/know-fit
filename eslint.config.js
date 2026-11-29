@@ -26,6 +26,8 @@ export default tseslint.config(
       'docs/**',
       // 本地 worktree 是另一份完整仓库，扫进来会让 tsconfigRootDir 判不出来
       '**/.claude/**',
+      // 本地采集 / 调研中间件（gitignore，含转写原文与下载的页面脚本），不是源码
+      'tmp/**',
     ],
   },
 
