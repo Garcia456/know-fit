@@ -5,16 +5,20 @@ import {
   m,
   useReducedMotion,
 } from 'motion/react';
-import { ArrowLeft } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Upload } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { getProfile, patchAccount, putProfile } from '../api/client';
-import type { Account, Profile } from '../api/types';
+import type { Account, Profile, TrainingFrequency } from '../api/types';
 import { clearOnboardingPending } from '../lib/onboarding';
+import { loadAvatarImage, type AvatarImage } from '../lib/avatar';
 import { lockAppRoot, trapTab } from '../lib/dialogFocus';
 import { duration, easeOut } from '../lib/motion';
+import { AvatarCropDialog } from './AvatarCropDialog';
 import { WheelPicker, type WheelColumn } from './WheelPicker';
 
+// 三分化 = 三天一循环，练三休一；这里只复用现有 profile 枚举。
+const FREQUENCIES: TrainingFrequency[] = ['二分化', '三分化', '四分化', '五分化', '不规律'];
 
 const MIN_BIRTH_YEAR = 1930;
 const DEFAULT_BIRTHDAY = '2000-01-01';
@@ -62,6 +66,10 @@ function parseDate(value: string): DateParts | null {
   return { year, month, day };
 }
 
+function initialOf(name: string): string {
+  return Array.from(name.trim())[0] ?? '我';
+}
+
 /** 新用户首次资料填写：全屏 overlay，不新增路由，不改动资料字段结构。 */
 export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
   const reduced = useReducedMotion();
@@ -70,56 +78,78 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
   const [birthday, setBirthday] = useState(user.birthday ?? DEFAULT_BIRTHDAY);
   const [trainingYears, setTrainingYears] = useState<number | null>(null);
   const [trainingMonths, setTrainingMonths] = useState<number | null>(null);
+  const [frequency, setFrequency] = useState<TrainingFrequency | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [avatar, setAvatar] = useState<string | null>(user.avatar);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [cropSource, setCropSource] = useState<AvatarImage | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const stepRef = useRef<HTMLDivElement>(null);
   const unlockRef = useRef<(() => void) | null>(null);
 
   const date = parseDate(birthday) ?? parseDate(DEFAULT_BIRTHDAY)!;
   const currentYear = todayParts().year;
+  const birthYears = Array.from(
+    { length: Math.max(1, currentYear - MIN_BIRTH_YEAR + 1) },
+    (_, index) => currentYear - index,
+  );
+  const birthMonths = Array.from({ length: 12 }, (_, index) => index + 1);
+  const birthDays = Array.from(
+    { length: daysInMonth(date.year, date.month) },
+    (_, index) => index + 1,
+  );
+  const trainingYearsOptions = Array.from(
+    { length: TRAINING_YEAR_MAX + 1 },
+    (_, index) => index,
+  );
+  const trainingMonthsOptions = Array.from({ length: 12 }, (_, index) => index);
+
   const birthdayColumns: WheelColumn[] = [
     {
       key: 'year',
       label: '出生年份',
-      options: Array.from(
-        { length: Math.max(1, currentYear - MIN_BIRTH_YEAR + 1) },
-        (_, index) => currentYear - index,
-      ).map((year) => ({ value: String(year), label: `${year}年` })),
+      options: birthYears.map((year) => ({ value: String(year), label: `${year}年` })),
     },
     {
       key: 'month',
       label: '出生月份',
-      options: Array.from({ length: 12 }, (_, index) => index + 1).map((month) => ({
-        value: String(month),
-        label: `${month}月`,
-      })),
+      options: birthMonths.map((month) => ({ value: String(month), label: `${month}月` })),
     },
     {
       key: 'day',
       label: '出生日期',
-      options: Array.from(
-        { length: daysInMonth(date.year, date.month) },
-        (_, index) => index + 1,
-      ).map((day) => ({ value: String(day), label: `${day}日` })),
+      options: birthDays.map((day) => ({ value: String(day), label: `${day}日` })),
     },
   ];
+
   const trainingColumns: WheelColumn[] = [
     {
       key: 'years',
       label: '训练年数',
-      options: Array.from({ length: TRAINING_YEAR_MAX + 1 }, (_, index) => index).map(
-        (years) => ({ value: String(years), label: `${years} 年` }),
-      ),
+      options: trainingYearsOptions.map((years) => ({
+        value: String(years),
+        label: `${years} 年`,
+      })),
     },
     {
       key: 'months',
       label: '训练月数',
-      options: Array.from({ length: 12 }, (_, index) => index).map((months) => ({
+      options: trainingMonthsOptions.map((months) => ({
         value: String(months),
         label: `${months} 个月`,
       })),
+    },
+  ];
+
+  const frequencyColumns: WheelColumn[] = [
+    {
+      key: 'frequency',
+      label: '训练频率',
+      options: FREQUENCIES.map((value) => ({ value, label: value })),
     },
   ];
 
@@ -131,6 +161,7 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
         setProfile(next);
         setTrainingYears(next.training_years);
         setTrainingMonths(next.training_months);
+        setFrequency(next.training_frequency);
       })
       .catch(() => {
         // 新用户 profile 还没建出来时是正常情况；字段仍可填写
@@ -179,14 +210,21 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
     onComplete();
   }
 
-  function profileInput() {
+  function profileInput(overrides: {
+    frequency?: TrainingFrequency | null;
+    years?: number | null;
+    months?: number | null;
+  } = {}) {
     return {
       height_cm: profile?.height_cm ?? null,
       weight_kg: profile?.weight_kg ?? null,
       goal: profile?.goal ?? null,
-      training_frequency: profile?.training_frequency ?? null,
-      training_years: trainingYears,
-      training_months: trainingMonths,
+      training_frequency:
+        overrides.frequency === undefined
+          ? (profile?.training_frequency ?? null)
+          : overrides.frequency,
+      training_years: overrides.years === undefined ? trainingYears : overrides.years,
+      training_months: overrides.months === undefined ? trainingMonths : overrides.months,
     };
   }
 
@@ -196,6 +234,7 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
     if (key === 'month') next.month = Number(raw);
     if (key === 'day') next.day = Number(raw);
     next.day = Math.min(next.day, daysInMonth(next.year, next.month));
+
     const candidate = dateKey(next);
     setBirthday(candidate > todayKey() ? todayKey() : candidate);
     setError(null);
@@ -211,6 +250,14 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
       setTrainingYears((current) => current ?? 0);
     }
     setError(null);
+  }
+
+  function handleFrequencyChange(_key: string, raw: string) {
+    const next = FREQUENCIES.find((item) => item === raw);
+    if (next) {
+      setFrequency(next);
+      setError(null);
+    }
   }
 
   async function handleBirthdayNext() {
@@ -246,6 +293,44 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
         setTrainingYears(next.training_years);
         setTrainingMonths(next.training_months);
       }
+      goNext();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '保存失败，请重试');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleFrequencyNext() {
+    setSaving(true);
+    setError(null);
+    try {
+      if (frequency !== null) {
+        const next = await putProfile(profileInput({ frequency }));
+        setProfile(next);
+      }
+      goNext();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '保存失败，请重试');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAvatarNext() {
+    setSaving(true);
+    setError(null);
+    try {
+      if (avatar !== user.avatar) {
+        const result = await patchAccount({
+          nickname: user.nickname,
+          birthday: user.birthday,
+          gender: user.gender,
+          bio: user.bio,
+          avatar,
+        });
+        onUserChange(result.user);
+      }
       finish();
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存失败，请重试');
@@ -256,14 +341,48 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
 
   function handleSkip() {
     setError(null);
-    finish();
+    if (step === 4) {
+      finish();
+      return;
+    }
+    goNext();
+  }
+
+  async function handleAvatarFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setAvatarError(null);
+    setAvatarBusy(true);
+    try {
+      setCropSource(await loadAvatarImage(file));
+    } catch (e) {
+      setAvatarError(e instanceof Error ? e.message : '图片处理失败，换一张试试');
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  function closeCrop() {
+    if (cropSource) URL.revokeObjectURL(cropSource.url);
+    setCropSource(null);
+  }
+
+  function applyCrop(dataUrl: string) {
+    setAvatar(dataUrl);
+    setError(null);
+    closeCrop();
   }
 
   function continueAction() {
-    if (saving) return;
-    if (step === 1) return void handleBirthdayNext();
-    return void handleTrainingNext();
+    if (step === 1) return handleBirthdayNext();
+    if (step === 2) return handleTrainingNext();
+    if (step === 3) return handleFrequencyNext();
+    return handleAvatarNext();
   }
+
+  const canContinue = !saving;
+  const primaryLabel = saving ? '保存中…' : step === 4 ? '完成' : '继续';
 
   const panel = (
     <LazyMotion features={domAnimation} strict>
@@ -315,7 +434,7 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
                   <div className="onboarding-step__body">
                     {step === 1 ? (
                       <>
-                        <h1>你的生日是？</h1>
+                        <h1 id="onboarding-title">你的生日是？</h1>
                         <p className="onboarding-guide">请选择你的生日</p>
                         <div className="onboarding-wheel-wrap">
                           <WheelPicker
@@ -334,7 +453,7 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
 
                     {step === 2 ? (
                       <>
-                        <h1>训练多久了？</h1>
+                        <h1 id="onboarding-title">训练多久了？</h1>
                         <p className="onboarding-guide">填写累计训练时长</p>
                         <div className="onboarding-wheel-wrap">
                           <WheelPicker
@@ -351,6 +470,67 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
                       </>
                     ) : null}
 
+                    {step === 3 ? (
+                      <>
+                        <h1 id="onboarding-title">训练频率</h1>
+                        <p className="onboarding-guide">选择你目前的分化方式</p>
+                        <div className="onboarding-wheel-wrap onboarding-wheel-wrap--single">
+                          <WheelPicker
+                            inline
+                            columns={frequencyColumns}
+                            values={{ frequency: frequency ?? '' }}
+                            defaultValues={{ frequency: '三分化' }}
+                            onChange={handleFrequencyChange}
+                          />
+                        </div>
+                      </>
+                    ) : null}
+
+                    {step === 4 ? (
+                      <>
+                        <h1 id="onboarding-title">选一个头像</h1>
+                        <p className="onboarding-guide">可稍后设置</p>
+                        <div className="onboarding-avatar-wrap">
+                          <div className="onboarding-avatar">
+                            {avatar ? (
+                              <img src={avatar} alt="当前头像" />
+                            ) : (
+                              <span>{initialOf(user.nickname)}</span>
+                            )}
+                          </div>
+                        </div>
+                        <input
+                          ref={fileRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          aria-label="选择头像图片"
+                          className="onboarding-file"
+                          onChange={handleAvatarFile}
+                        />
+                        <button
+                          type="button"
+                          className="onboarding-upload"
+                          disabled={avatarBusy}
+                          onClick={() => fileRef.current?.click()}
+                        >
+                          <Upload size={18} strokeWidth={1.8} />
+                          {avatarBusy ? '处理中…' : '上传照片'}
+                        </button>
+                        <button
+                          type="button"
+                          className="onboarding-default-avatar"
+                          onClick={() => setAvatar(null)}
+                        >
+                          使用默认头像
+                        </button>
+                        {avatarError ? (
+                          <p className="onboarding-error" role="alert">
+                            {avatarError}
+                          </p>
+                        ) : null}
+                      </>
+                    ) : null}
+
                     {error ? (
                       <p className="onboarding-error" role="alert">
                         {error}
@@ -362,10 +542,10 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
                     <button
                       type="button"
                       className="btn btn--block onboarding-primary"
-                      disabled={saving}
+                      disabled={!canContinue}
                       onClick={continueAction}
                     >
-                      {saving ? '保存中…' : '继续'}
+                      {primaryLabel}
                     </button>
                   </div>
                 </div>
@@ -374,6 +554,10 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
           </div>
         </div>
       </div>
+
+      {cropSource ? (
+        <AvatarCropDialog source={cropSource} onCancel={closeCrop} onConfirm={applyCrop} />
+      ) : null}
     </LazyMotion>
   );
 
