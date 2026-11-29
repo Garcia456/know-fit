@@ -116,7 +116,7 @@ describe('聊天页', () => {
     expect(localStorage.getItem('know-fit:chat-draft')).toBeNull();
   });
 
-  it('记录后显示补昨天提示；点「练了没记」后出现日期 chip', async () => {
+  it('记录后显示补昨天提示；点补上后填充输入框并出现日期 chip', async () => {
     mockFetchOnce(backfillTurn);
     renderChat();
 
@@ -128,23 +128,32 @@ describe('聊天页', () => {
     await waitFor(
       () =>
         expect(
-          screen.getByText('10 月 20 日没有训练记录。是休息，还是练了没记？'),
+          screen.getByText('10 月 20 日没有训练记录。是休息还是忘记记录了？'),
         ).toBeDefined(),
       { timeout: 3000 },
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '练了没记' }));
+    const input = screen.getByLabelText('训练、饮食或提问') as HTMLTextAreaElement;
+    fireEvent.click(screen.getByRole('button', { name: '忘记了，现在补上' }));
 
+    await waitFor(() => expect(input.value).toBe('记录10 月 20 日训练：'), {
+      timeout: 3000,
+    });
+    expect(document.activeElement).toBe(input);
     await waitFor(() => expect(screen.getByText(/补记 10 月 20 日/)).toBeDefined(), {
       timeout: 3000,
     });
     await waitFor(
       () =>
         expect(
-          screen.queryByText('10 月 20 日没有训练记录。是休息，还是练了没记？'),
+          screen.queryByText('10 月 20 日没有训练记录。是休息还是忘记记录了？'),
         ).toBeNull(),
       { timeout: 1500 },
     );
+
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(input.value).toBe(''), { timeout: 1500 });
+    expect(screen.queryByText(/补记 10 月 20 日/)).toBeNull();
   });
 
   it('点发送立刻上屏、清空输入，并显示思考中', async () => {

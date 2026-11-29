@@ -264,8 +264,25 @@ export function ChatPage({
     }
   }
 
+  function prefillBackfill(prompt: BackfillPrompt) {
+    const text = `记录${formatRelativeDay(prompt.target_date)}训练：`;
+    // 移动端必须在点击事件里同步 focus，异步请求回来后再聚焦会丢输入法。
+    inputRef.current?.focus();
+    updateDraft(text);
+    const moveCaretToEnd = () => {
+      inputRef.current?.setSelectionRange(text.length, text.length);
+      inputRef.current?.scrollIntoView?.({ block: 'nearest' });
+    };
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(moveCaretToEnd);
+    } else {
+      moveCaretToEnd();
+    }
+  }
+
   async function handleBackfill(prompt: BackfillPrompt, action: '补记' | '休息' | '忽略') {
     if (backfillBusy) return;
+    if (action === '补记') prefillBackfill(prompt);
     setBackfillBusy(prompt.nudge_id);
     try {
       const result = await postNudgeAction(prompt.nudge_id, action);
@@ -291,6 +308,17 @@ export function ChatPage({
     draftRef.current = value;
     setDraft(value);
     writeDraft(value);
+  }
+
+  function cancelBackfill() {
+    if (!backfillChip) return;
+    const prefix = `记录${formatRelativeDay(backfillChip.target_date)}训练：`;
+    // 取消补记时移除由「忘记了，现在补上」带进来的前缀；
+    // 如果用户已经补了细节，只清前缀，不吞掉用户输入。
+    if (draftRef.current.startsWith(prefix)) {
+      updateDraft(draftRef.current.slice(prefix.length).trimStart());
+    }
+    setBackfillChip(null);
   }
 
   async function send(message: string) {
@@ -575,7 +603,7 @@ export function ChatPage({
                   补记 {formatRelativeDay(backfillChip.target_date)}
                   {backfillChip.split_label ? ` · ${backfillChip.split_label}` : ''}
                 </span>
-                <button type="button" onClick={() => setBackfillChip(null)}>
+                <button type="button" onClick={cancelBackfill}>
                   取消
                 </button>
               </div>
