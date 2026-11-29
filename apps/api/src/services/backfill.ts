@@ -1,6 +1,6 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, lt } from 'drizzle-orm';
 import type { BackfillPrompt } from '../contracts/turn.js';
-import { recoveryNudge } from '../db/schema.js';
+import { recoveryNudge, workoutSession } from '../db/schema.js';
 import { toLocalDate } from '../extraction/dates.js';
 import { getDayStatus, markUnlogged } from './day-state.js';
 import {
@@ -29,6 +29,15 @@ function addDays(dateKey: string, days: number): string {
   const d = new Date(`${dateKey}T00:00:00`);
   d.setDate(d.getDate() + days);
   return toLocalDate(d);
+}
+
+async function hasWorkoutBefore(userId: string, dateKey: string): Promise<boolean> {
+  const rows = await getDb()
+    .select({ id: workoutSession.id })
+    .from(workoutSession)
+    .where(and(eq(workoutSession.userId, userId), lt(workoutSession.date, dateKey)))
+    .limit(1);
+  return rows.length > 0;
 }
 
 async function claimBackfill(input: {
@@ -75,6 +84,8 @@ export async function backfillFor(input: {
     if (state === 'trained' || state === 'rest') return null;
   }
   if (!pending) {
+    // 第一条训练记录之前没有可参照的训练史，不拿「昨天空白」追问新人。
+    if (!(await hasWorkoutBefore(input.user_id, input.today))) return null;
     const yesterday = addDays(input.today, -1);
     if ((await getDayStatus(input.user_id, yesterday)) !== 'unknown') return null;
     pending = await rememberGap({ user_id: input.user_id, target_date: yesterday });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { user } from '../db/schema.js';
+import { user, workoutSession } from '../db/schema.js';
 import { createFakeClient } from '../llm/fake.js';
 import { toLocalDate } from '../extraction/dates.js';
 import { getDb } from './pool.js';
@@ -34,6 +34,18 @@ function yesterday(): string {
   return toLocalDate(d);
 }
 
+async function seedPriorWorkout(userId: string): Promise<void> {
+  const d = new Date();
+  d.setDate(d.getDate() - 2);
+  await getDb().insert(workoutSession).values({
+    userId,
+    date: toLocalDate(d),
+    splitLabel: '背日',
+    status: 'complete',
+    missingFields: [],
+  });
+}
+
 describe('handleTurn：待补记录', () => {
   it('空抽取保留日期 / 部位；下一句无日期补细节落到昨天', async () => {
     const userId = await newUser();
@@ -57,9 +69,10 @@ describe('handleTurn：待补记录', () => {
     }
   });
 
-  it('记录今天后给昨天空白一个补记提示', async () => {
+  it('有训练史时，记录今天后给昨天空白一个补记提示', async () => {
     const userId = await newUser();
     try {
+      await seedPriorWorkout(userId);
       const res = await handleTurn(
         {
           message: '卧推 70kg×8 四组，飞鸟 15kg×12 三组，深蹲 100kg×5 五组',
@@ -73,6 +86,23 @@ describe('handleTurn：待补记录', () => {
         source: 'gap',
         message_code: 'gap',
       });
+    } finally {
+      await dropUser(userId);
+    }
+  });
+
+  it('第一条训练记录不追问昨天', async () => {
+    const userId = await newUser();
+    try {
+      const res = await handleTurn(
+        {
+          message: '卧推 70kg×8 四组，飞鸟 15kg×12 三组，深蹲 100kg×5 五组',
+          user_id: userId,
+        },
+        { llm: createFakeClient() },
+      );
+      expect(res.card?.kind).toBe('workout');
+      expect(res.backfill).toBeNull();
     } finally {
       await dropUser(userId);
     }
