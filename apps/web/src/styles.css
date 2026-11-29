@@ -3548,3 +3548,215 @@ body.sheet-open .page-body {
     grid-column: 1 / -1;
   }
 }
+
+/* ---------- 新用户 onboarding 基础壳 ---------- */
+body.onboarding-open {
+  overflow: hidden;
+}
+
+.onboarding-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background:
+    radial-gradient(60% 46% at 3% -8%, color-mix(in srgb, var(--accent-soft) 78%, transparent), transparent 70%),
+    radial-gradient(52% 42% at 100% 6%, color-mix(in srgb, var(--accent-soft) 62%, transparent), transparent 72%),
+    var(--canvas);
+  animation: kf-fade var(--dur-2) var(--ease-out) both;
+}
+
+.onboarding-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 100dvh;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 32px clamp(20px, 6vw, 80px) max(28px, env(safe-area-inset-bottom));
+  outline: none;
+}
+
+.onboarding-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  gap: 16px;
+}
+
+.onboarding-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.onboarding-brand img {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  object-fit: cover;
+}
+
+.onboarding-step-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.onboarding-viewport {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  max-width: 680px;
+  min-height: 0;
+  margin: 0 auto;
+}
+
+.onboarding-step {
+  display: flex;
+  width: 100%;
+  flex: 1;
+}
+
+.onboarding-step__focus {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 1;
+  padding-top: 56px;
+  outline: none;
+}
+
+.onboarding-step__body {
+  flex: 1;
+}
+
+.onboarding-step__body h1 {
+  margin: 0;
+  color: var(--ink);
+  font-size: clamp(30px, 4.2vw, 52px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+}
+
+.onboarding-guide {
+  margin: 10px 0 0;
+  color: var(--ink-3);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.onboarding-field-card {
+  position: relative;
+  width: 100%;
+  margin-top: 36px;
+}
+
+.onboarding-field-card .field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 112px;
+  padding: 18px 52px 18px 20px;
+  border: 1px solid var(--line-2);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: 0 18px 40px -36px color-mix(in srgb, var(--ink) 44%, transparent);
+}
+
+.onboarding-field-card .field__label {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.onboarding-field-card .field__value {
+  color: var(--ink);
+  font-size: 22px;
+  line-height: 1.35;
+}
+
+.onboarding-field-card .field.is-empty .field__value {
+  color: var(--faint);
+}
+
+.onboarding-field-card__icon {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: 20px;
+  color: var(--ink-2);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.onboarding-step__footer {
+  margin-top: 36px;
+  padding-bottom: 2px;
+}
+
+.onboarding-primary {
+  min-height: 60px;
+  border-radius: 16px;
+  font-size: 15px;
+  box-shadow: 0 18px 36px -24px color-mix(in srgb, var(--ink) 56%, transparent);
+}
+
+.onboarding-primary:disabled {
+  background: var(--canvas-2);
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.onboarding-error {
+  margin: 16px 0 0;
+  color: #b3261e;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (max-width: 640px) {
+  .onboarding-shell {
+    padding: 20px 20px max(20px, env(safe-area-inset-bottom));
+  }
+
+  .onboarding-brand img {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+  }
+
+  .onboarding-brand {
+    font-size: 13px;
+  }
+
+  .onboarding-step__focus {
+    padding-top: 36px;
+  }
+
+  .onboarding-step__body h1 {
+    font-size: 30px;
+    line-height: 38px;
+  }
+
+  .onboarding-guide {
+    font-size: 14px;
+  }
+
+  .onboarding-field-card {
+    margin-top: 28px;
+  }
+}
