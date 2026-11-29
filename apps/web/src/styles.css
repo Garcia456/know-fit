@@ -3839,6 +3839,89 @@ body.onboarding-open {
   box-shadow: none;
 }
 
+.onboarding-avatar-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 38px;
+}
+
+.onboarding-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 152px;
+  height: 152px;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 56px;
+  font-weight: 600;
+  letter-spacing: -0.06em;
+}
+
+.onboarding-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.onboarding-file {
+  display: none;
+}
+
+.onboarding-upload {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 56px;
+  margin-top: 28px;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.onboarding-upload:hover {
+  background: var(--surface-2);
+}
+
+.onboarding-upload:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.onboarding-default-avatar {
+  display: block;
+  margin: 12px auto 0;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.onboarding-default-avatar:hover {
+  color: var(--ink);
+}
+
+.onboarding-upload:active,
+.onboarding-primary:active {
+  transform: scale(0.985);
+}
+
+.onboarding-back:active,
+.onboarding-skip:active,
+.onboarding-default-avatar:active {
+  transform: scale(0.94);
+}
+
 .onboarding-error {
   margin: 16px 0 0;
   color: #b3261e;
@@ -3861,6 +3944,10 @@ body.onboarding-open {
     font-size: 13px;
   }
 
+  .onboarding-progress {
+    margin-top: 16px;
+  }
+
   .onboarding-step__focus {
     padding-top: 36px;
   }
@@ -3874,7 +3961,13 @@ body.onboarding-open {
     font-size: 14px;
   }
 
-  .onboarding-field-card {
-    margin-top: 28px;
+  .onboarding-avatar {
+    width: 132px;
+    height: 132px;
+    font-size: 48px;
+  }
+
+  .onboarding-primary {
+    min-height: 56px;
   }
 }
