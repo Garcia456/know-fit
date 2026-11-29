@@ -1,0 +1,6 @@
+{"description":"录入 · 单动作","vars":{"intent":"record","query":"今天卧推 60kg 做了 4 组，每组 8 次"}}
+{"description":"录入 · 多动作","vars":{"intent":"record","query":"昨天深蹲 80kg 五组五次，硬拉 100kg 三组五次"}}
+{"description":"评估 · 看趋势","vars":{"intent":"assess","query":"帮我评估一下"}}
+{"description":"评估 · 容量是否够","vars":{"intent":"assess","query":"评估一下够不够"}}
+{"description":"计划 · 三分化","vars":{"intent":"plan","query":"帮我排一个三分化训练计划"}}
+{"description":"计划 · 四分化","vars":{"intent":"plan","query":"给我一份四分化训练计划，目标增肌"}}

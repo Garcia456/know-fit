@@ -1,0 +1,99 @@
+description: 录入 / 评估 / 计划的单次问询成本画像 —— 调用次数 / token / 费用（元）。不进 CI / check-dev.sh
+prompts:
+  - '{{query}}'
+providers:
+  - id: file://./provider.ts
+    label: 录入 / 评估 / 计划
+tests: file://./tests.template.jsonl
+defaultTest:
+  assert:
+    # ① 路由必须真的落到测试集声明的那条链路 —— 否则测的是别的路径
+    - type: javascript
+      metric: intent_match
+      value: |
+        const r = JSON.parse(output);
+        const pass = r.intent_actual === r.intent_expected;
+        return { pass, score: pass ? 1 : 0, reason: `期望=${r.intent_expected}，实际=${r.intent_actual}` };
+
+    # ② 调用次数落在各链路的预期范围内
+    - type: javascript
+      metric: call_count
+      value: |
+        const r = JSON.parse(output);
+        const c = r.usage.calls;
+        const ranges = {
+          record: { llm: [2, 4], embedding: [0, 0], rerank: [0, 0] },
+          assess: { llm: [2, 7], embedding: [0, 1], rerank: [0, 1] },
+          plan: { llm: [3, 8], embedding: [0, 1], rerank: [0, 1] },
+        };
+        const range = ranges[r.intent_expected];
+        const bad = Object.entries(range).flatMap(([stage, [lo, hi]]) => {
+          const n = c[stage];
+          return n >= lo && n <= hi ? [] : [`${stage}=${n}（期望 ${lo}–${hi}）`];
+        });
+        return { pass: bad.length === 0, score: bad.length === 0 ? 1 : 0, reason: bad.length ? bad.join('；') : '调用次数符合预期' };
+
+    # ③ 真的调过的 stage 都要算得出费用，且模型都在单价表里
+    - type: javascript
+      metric: cost_complete
+      value: |
+        const r = JSON.parse(output);
+        const missing = ['llm', 'embedding', 'rerank'].filter(
+          (stage) => r.usage.calls[stage] > 0 && r.usage.cost[stage].cost === null,
+        );
+        const unknown = r.usage.cost.llm.unknown_models
+          .concat(r.usage.cost.embedding.unknown_models, r.usage.cost.rerank.unknown_models);
+        const pass = missing.length === 0 && unknown.length === 0 && r.usage.cost.total !== null;
+        return {
+          pass,
+          score: pass ? 1 : 0,
+          reason: pass
+            ? `总费用 ¥${r.usage.cost.total.toFixed(6)}`
+            : `缺费用：${missing.join('/') || '无'}；认不出的模型：${unknown.join('/') || '无'}`,
+        };
+
+    # ④ 分阶段费用 / token 挂成 metric，报告与 view 表格里能横向比
+    - type: javascript
+      metric: cost_llm
+      value: |
+        const r = JSON.parse(output);
+        const c = r.usage.cost.llm.cost;
+        const pass = c !== null || r.usage.calls.llm === 0;
+        return { pass, score: c ?? 0, reason: pass ? `LLM ¥${(c ?? 0).toFixed(6)}` : '没有 llm 费用' };
+    - type: javascript
+      metric: cost_embedding
+      value: |
+        const r = JSON.parse(output);
+        const c = r.usage.cost.embedding.cost;
+        const pass = c !== null || r.usage.calls.embedding === 0;
+        return { pass, score: c ?? 0, reason: pass ? `embedding ¥${(c ?? 0).toFixed(6)}` : '没有 embedding 费用' };
+    - type: javascript
+      metric: cost_rerank
+      value: |
+        const r = JSON.parse(output);
+        const c = r.usage.cost.rerank.cost;
+        const pass = c !== null || r.usage.calls.rerank === 0;
+        return { pass, score: c ?? 0, reason: pass ? `rerank ¥${(c ?? 0).toFixed(6)}` : '没有 rerank 费用' };
+    - type: javascript
+      metric: cost_total
+      value: |
+        const r = JSON.parse(output);
+        const c = r.usage.cost.total;
+        return { pass: c !== null, score: c ?? 0, reason: c === null ? '没有总费用' : `合计 ¥${c.toFixed(6)}` };
+    - type: javascript
+      metric: tokens_input
+      value: |
+        const r = JSON.parse(output);
+        const n = r.usage.input_tokens;
+        return { pass: n !== null, score: n ?? 0, reason: n === null ? 'provider 没回输入 token' : `输入 ${n} token` };
+    - type: javascript
+      metric: tokens_output
+      value: |
+        const r = JSON.parse(output);
+        const n = r.usage.output_tokens;
+        return { pass: n !== null, score: n ?? 0, reason: n === null ? 'provider 没回输出 token' : `输出 ${n} token` };
+    - type: javascript
+      metric: calls_llm
+      value: |
+        const n = JSON.parse(output).usage.calls.llm;
+        return { pass: n > 0, score: n, reason: `LLM 调用 ${n} 次` };
