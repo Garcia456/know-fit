@@ -39,10 +39,33 @@ afterEach(() => {
 });
 
 describe('新用户 onboarding 基础流程', () => {
-  it('生日必填', () => {
-    renderFlow(baseUser);
+  it('生日直接在引导页选择，不再打开二级弹窗', async () => {
+    const user = { ...baseUser, birthday: null };
+    const fetchMock = vi.fn(() =>
+      res(200, { user: { ...user, birthday: '1999-03-07' } }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { onComplete } = renderFlow(user);
+
+    expect(screen.getByRole('listbox', { name: '出生年份' })).toBeDefined();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: '1999年' }));
+    fireEvent.click(screen.getByRole('option', { name: '3月' }));
+    fireEvent.click(screen.getByRole('option', { name: '7日' }));
     fireEvent.click(screen.getByRole('button', { name: '继续' }));
-    expect(screen.getByRole('alert').textContent).toContain('请选择生日');
+
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/account',
+      expect.objectContaining({
+        body: JSON.stringify({
+          nickname: '新人',
+          birthday: '1999-03-07',
+          gender: null,
+          bio: null,
+        }),
+      }),
+    );
   });
 
   it('保存生日后清除待填写标记', async () => {
