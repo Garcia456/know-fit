@@ -1,10 +1,12 @@
 import { LazyMotion, domAnimation } from 'motion/react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { AuthGate } from './auth/AuthGate';
-import { AuthProvider } from './auth/AuthContext';
+import { AuthProvider, useAuth } from './auth/AuthContext';
 import { HistoryDrawer } from './components/HistoryDrawer';
+import { OnboardingFlow } from './components/OnboardingFlow';
 import { writeConversationId } from './lib/conversation';
+import { hasOnboardingPending, markOnboardingPending } from './lib/onboarding';
 import { isSubpage } from './lib/swipe';
 import { PageSwipe } from './components/PageSwipe';
 import { TopNav } from './components/TopNav';
@@ -106,6 +108,38 @@ export function AppShell() {
   );
 }
 
+function AppExperience() {
+  const { user, setUser } = useAuth();
+  const [showOnboarding, setShowOnboarding] = useState(
+    () => Boolean(user && (hasOnboardingPending(user.id) || !user.birthday)),
+  );
+
+  useEffect(() => {
+    if (!user) {
+      setShowOnboarding(false);
+      return;
+    }
+    // 生日是必填项；任何缺生日的账号都应补完 onboarding。
+    if (!user.birthday) markOnboardingPending(user.id);
+    setShowOnboarding(hasOnboardingPending(user.id) || !user.birthday);
+  }, [user]);
+
+  if (!user) return null;
+
+  return (
+    <>
+      <AppShell />
+      {showOnboarding ? (
+        <OnboardingFlow
+          user={user}
+          onUserChange={setUser}
+          onComplete={() => setShowOnboarding(false)}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function App() {
   return (
     <BrowserRouter>
@@ -126,7 +160,7 @@ export function App() {
             path="*"
             element={
               <AuthGate>
-                <AppShell />
+                <AppExperience />
               </AuthGate>
             }
           />

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'rea
 import { Link, Navigate, useNavigate } from 'react-router';
 import { postRegisterCode } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { markOnboardingPending } from '../lib/onboarding';
 import { AuthLayout } from './AuthLayout';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -168,12 +169,13 @@ export function RegisterPage() {
 
     setSubmitting(true);
     try {
-      await signUp({
+      const me = await signUp({
         email: values.email.trim(),
         password: values.password,
         nickname: values.nickname.trim(),
         code: values.code.trim(),
       });
+      markOnboardingPending(me.id);
       navigate('/', { replace: true });
     } catch (e) {
       setError(e instanceof Error ? e.message : '注册失败，请重试');

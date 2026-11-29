@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext';
+import { hasOnboardingPending } from '../lib/onboarding';
 import { RegisterPage } from './RegisterPage';
 
 function res(status: number, body: unknown) {
@@ -66,6 +67,7 @@ function fillValidForm() {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  localStorage.clear();
 });
 
 describe('注册页', () => {
@@ -167,6 +169,8 @@ describe('注册页', () => {
         }),
       }),
     );
+
+    expect(hasOnboardingPending('u-2')).toBe(true);
   });
 
   it('邮箱已注册时显示后端原文', async () => {
