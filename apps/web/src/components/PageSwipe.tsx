@@ -1,8 +1,5 @@
-import { animate, m, useMotionValue, useReducedMotion, type AnimationPlaybackControls } from 'motion/react';
-import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { spring } from '../lib/motion';
 import {
   isSubpage,
   pageIndexOf,
@@ -24,51 +21,29 @@ interface Gesture {
 
 const IGNORE = '[data-swipe-ignore], input, textarea, select, [contenteditable="true"]';
 
-/** 换页时新页面从对应一侧轻轻贴进来，不整屏横移。 */
-const ENTER_OFFSET = 28;
-
-/** 四页左右滑；起点在日历、横向图表、输入框时不抢手势。 */
+/**
+ * 四页左右滑；起点在日历、横向图表、输入框时不抢手势。
+ *
+ * 横向手势只做识别，不跟手位移页面 —— 页面跟手拖动再回弹，
+ * 在任何幅度下都会被看成「界面自己挪了一下」。松手判定通过才换页，
+ * 新页由 CSS 的 page-in 交代；没通过就什么都不动。
+ */
 export function PageSwipe({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const reduced = useReducedMotion();
   const index = pageIndexOf(pathname);
   const subpage = isSubpage(pathname);
-  const dragX = useMotionValue(0);
   const hostRef = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
-  const prevIndex = useRef(index);
-  const anim = useRef<AnimationPlaybackControls | null>(null);
-
-  const direction = index > prevIndex.current ? 1 : index < prevIndex.current ? -1 : 0;
-
-  // 换页方向已知，从对应一侧滑入
-  useLayoutEffect(() => {
-    prevIndex.current = index;
-    anim.current?.stop();
-    if (reduced) {
-      dragX.set(0);
-      return;
-    }
-    if (direction !== 0) {
-      dragX.set(direction * ENTER_OFFSET);
-      anim.current = animate(dragX, 0, spring.snappy);
-    } else {
-      dragX.set(0);
-    }
-  }, [index, direction, reduced, dragX]);
 
   useEffect(() => {
     const host = hostRef.current;
-    // 二级页不做左右翻页；「减少动态效果」只去掉位移动画，不拿走翻页功能
+    // 二级页不做左右翻页
     if (!host || index < 0 || subpage) return;
 
     function onStart(e: TouchEvent) {
       const touch = e.touches[0];
       if (!touch) return;
-      anim.current?.stop();
-      // 只在真正拖动期间提示合成层，静止时不占常驻 GPU 资源
-      if (!reduced) host!.style.willChange = 'transform';
       const now = performance.now();
       gesture.current = {
         startX: touch.clientX,
@@ -102,6 +77,7 @@ export function PageSwipe({ children }: { children: ReactNode }) {
       }
       if (g.axis !== 'x' || g.ignored) return;
 
+      // 横滑已经确定由翻页接管：挡掉浏览器可能的内容横向滚动
       if (e.cancelable) e.preventDefault();
 
       const now = performance.now();
@@ -109,39 +85,22 @@ export function PageSwipe({ children }: { children: ReactNode }) {
       // 只留最近 120ms 的采样，松手速度不受更早的拖动影响
       g.samples = g.samples.filter((sample) => now - sample.t <= 120);
       g.lastX = touch.clientX;
-
-      const travel = Math.max(0, Math.abs(dx) - SWIPE_INTENT_PX);
-      if (reduced || travel === 0) {
-        dragX.set(0);
-      } else {
-        const atEdge = (index === 0 && dx > 0) || (index === PAGE_ORDER.length - 1 && dx < 0);
-        dragX.set(Math.sign(dx) * travel * (atEdge ? 0.16 : 0.92));
-      }
     }
 
     function onEnd() {
       const g = gesture.current;
       gesture.current = null;
-      host!.style.willChange = '';
       if (!g) return;
+      if (g.ignored || g.axis !== 'x') return;
 
-      if (g.ignored || g.axis !== 'x') {
-        if (!reduced) anim.current = animate(dragX, 0, spring.snappy);
-        return;
-      }
-
-      // 用原始位移判定，不用带死区和边缘阻尼的视觉位移
+      // 用原始位移判定，不用视觉位移
       const step = decideSwipe({
         dx: g.lastX - g.startX,
         dy: 0,
         vx: swipeVelocity(g.samples, performance.now()),
       });
       const target = step === 0 ? undefined : PAGE_ORDER[index + step];
-      if (target) {
-        navigate(target);
-        return;
-      }
-      if (!reduced) anim.current = animate(dragX, 0, spring.snappy);
+      if (target) navigate(target);
     }
 
     host.addEventListener('touchstart', onStart, { passive: true });
@@ -153,13 +112,12 @@ export function PageSwipe({ children }: { children: ReactNode }) {
       host.removeEventListener('touchmove', onMove);
       host.removeEventListener('touchend', onEnd);
       host.removeEventListener('touchcancel', onEnd);
-      host.style.willChange = '';
     };
-  }, [index, subpage, navigate, reduced, dragX]);
+  }, [index, subpage, navigate]);
 
   return (
-    <m.div ref={hostRef} className="page-swipe" style={{ x: dragX }}>
+    <div ref={hostRef} className="page-swipe">
       {children}
-    </m.div>
+    </div>
   );
 }

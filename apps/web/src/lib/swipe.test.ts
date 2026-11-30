@@ -19,6 +19,10 @@ describe('decideSwipe', () => {
     expect(decideSwipe({ dx: -60, dy: 4, vx: -500 })).toBe(1);
   });
 
+  it('48px 的慢速拖动也算大幅滑动', () => {
+    expect(decideSwipe({ dx: -48, dy: 2, vx: 120 })).toBe(1);
+  });
+
   it('很短的轻甩也能翻页 —— 不再要求拖满半个屏幕', () => {
     expect(decideSwipe({ dx: -30, dy: 3, vx: -600 })).toBe(1);
   });

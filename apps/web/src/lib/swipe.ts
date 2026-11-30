@@ -9,7 +9,7 @@ export const PAGE_ORDER = ['/', '/stats', '/data', '/profile'] as const;
 export const SWIPE_INTENT_PX = 18;
 
 /** 慢速拖动跨过这个距离就换页。 */
-const SWIPE_COMMIT_PX = 64;
+const SWIPE_COMMIT_PX = 48;
 
 /** 快速轻甩：距离不必很长，但速度要够。 */
 const SWIPE_FLICK_PX = 24;

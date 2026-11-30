@@ -59,6 +59,9 @@ body {
   background: var(--canvas);
   color: var(--ink);
   line-height: 1.5;
+  /* 页面自己管滚动：不让浏览器把整页横向拖动或做回弹 */
+  overflow-x: hidden;
+  overscroll-behavior: none;
 }
 
 body {
@@ -118,6 +121,8 @@ select:active,
 
 .page-body {
   overflow-y: auto;
+  /* 只允许纵向滚动：任何横向溢出都不该把整页布局带着走 */
+  overflow-x: hidden;
   overscroll-behavior: contain;
   padding-right: max(16px, env(safe-area-inset-right));
   padding-bottom: calc(32px + env(safe-area-inset-bottom));
@@ -1921,6 +1926,7 @@ select:active,
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overscroll-behavior: none;
   /* 纵向滚动交给浏览器，横向交给 PageSwipe —— 少一层手势竞争 */
   touch-action: pan-y;
 }
