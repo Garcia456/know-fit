@@ -270,6 +270,23 @@ describe('顶部导航', () => {
       expect(screen.getByRole('link', { name: '会话' }).getAttribute('aria-current')).toBe('page'),
     );
   });
+
+  it('横滑过程中页面不位移，松手才决定换页', async () => {
+    renderShell('/');
+    const host = document.querySelector('.page-swipe') as HTMLElement;
+    expect(host).not.toBeNull();
+
+    fireEvent.touchStart(host, { touches: [{ clientX: 200, clientY: 300 }] });
+    fireEvent.touchMove(host, { touches: [{ clientX: 160, clientY: 302 }] });
+    expect(host.style.transform).toBe('');
+    fireEvent.touchMove(host, { touches: [{ clientX: 100, clientY: 302 }] });
+    expect(host.style.transform).toBe('');
+
+    fireEvent.touchEnd(host, { changedTouches: [{ clientX: 100, clientY: 302 }] });
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: '统计' }).getAttribute('aria-current')).toBe('page'),
+    );
+  });
 });
 
 describe('会话页保活', () => {
