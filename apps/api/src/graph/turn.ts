@@ -6,6 +6,7 @@ import {
   QueryRequestSchema,
   WeightResultSchema,
   type SetTag,
+  type Workout,
 } from '../contracts/extraction.js';
 import type { WorkoutCard, WorkoutCardExercise, WorkoutCardSet } from '../contracts/turn.js';
 import { resolveDate } from '../extraction/dates.js';
@@ -34,6 +35,13 @@ import { TurnState, type TurnHistoryItem } from './state.js';
 export const EMPTY_EXTRACTION_REPLY =
   '想记这次训练的话，再补一句动作和组数，比如「高位下拉 60kg×10 四组」；想聊练背的动作，也可以直接问。';
 
+/** 追加类说法：不靠模型分类，避免「补充」被误判成 edit */
+const APPEND_RE = /补充|追加|再补/;
+/** 修改类说法优先于追加：把第 3 组改成 10 个是 edit */
+const EDIT_RE = /改成|改为|改到|换成|更正|记错了|说错了/;
+/** 「第3组10个」这类逐组追加 —— 没有动作名，后面会追问 */
+const SET_FRAGMENT_RE = /第\s*[一二三四五六七八九十\d]+\s*组/;
+
 /** 一组有多段但模型没定性时，默认按休息暂停记；明确说递减的保留 drop */
 export function normalizeSetTags(tags: SetTag[] | undefined, hasDrops: boolean): SetTag[] {
   const out = [...(tags ?? [])];
@@ -57,6 +65,90 @@ export function buildChatInput(message: string, history: TurnHistoryItem[]): str
   return [`最近对话：`, ...lines, `用户：${message}`].join('\n');
 }
 
+interface PreparedWorkout {
+  rows: PersistExerciseInput[];
+  cards: WorkoutCardExercise[];
+  status: ReturnType<typeof computeStatus>['status'];
+  missing_fields: ReturnType<typeof computeStatus>['missing_fields'];
+}
+
+/** 抽取结果 → 落库行 + 卡片动作 —— 新记录与追加共用同一套归一 / 单位换算 */
+async function prepareWorkout(input: {
+  user_id: string;
+  extracted: Workout;
+  date: string;
+  bodyweightFor?: TurnDeps['bodyweightFor'];
+}): Promise<PreparedWorkout> {
+  const normalized = input.extracted.exercises.map((ex) => {
+    const norm = normalizeExerciseName(ex.raw_name);
+    return { ex, norm, isBodyweight: isBodyweightExercise(norm.exercise_id) };
+  });
+
+  // 自重动作按「体重 + 额外负重」算容量；查不到体重就只记自重、不编数
+  const bodyweightKg = normalized.some((e) => e.isBodyweight) && input.bodyweightFor
+    ? await input.bodyweightFor({ user_id: input.user_id, date: input.date })
+    : null;
+
+  const rows: PersistExerciseInput[] = [];
+  const cards: WorkoutCardExercise[] = [];
+
+  for (const [i, { ex, norm, isBodyweight }] of normalized.entries()) {
+    const sets: (WorkoutCardSet & { order: number })[] = ex.mentioned_sets.map((s, j) => {
+      const conv = toKilograms(s.weight_kg, s.weight_unit, s.is_inferred);
+      const drops = s.drops?.length
+        ? s.drops.map((d) => toKilograms(d.weight_kg, s.weight_unit, s.is_inferred))
+        : null;
+      return {
+        order: j,
+        weight_kg: conv.weight_kg,
+        reps: s.reps,
+        set_type: s.set_type,
+        is_inferred: conv.is_inferred,
+        bodyweight_kg: isBodyweight ? bodyweightKg : null,
+        tags: normalizeSetTags(s.tags, Boolean(s.drops?.length)),
+        drops: drops?.map((d, k) => ({ weight_kg: d.weight_kg, reps: s.drops![k]!.reps ?? null })) ?? null,
+      };
+    });
+
+    const exerciseVolume = computeVolume(sets);
+    const cardSets = sets.map((s) => ({
+      weight_kg: s.weight_kg,
+      reps: s.reps,
+      set_type: s.set_type,
+      is_inferred: s.is_inferred,
+      bodyweight_kg: s.bodyweight_kg,
+      tags: s.tags,
+      drops: s.drops,
+    }));
+    cards.push({
+      raw_name: ex.raw_name, // 展示按用户原话，不换成别名归一后的名字
+      exercise_id: norm.exercise_id,
+      name_zh: norm.name_zh,
+      region_fallback: norm.region_fallback,
+      name_confidence: ex.name_confidence,
+      is_bodyweight: isBodyweight,
+      sets: cardSets,
+      volume_kg: exerciseVolume.total_kg,
+      working_sets: exerciseVolume.working_sets,
+    });
+
+    rows.push({
+      order: i,
+      raw_name: ex.raw_name,
+      exercise_id: norm.exercise_id,
+      name_confidence: ex.name_confidence,
+      region_fallback: norm.region_fallback,
+      is_bodyweight: isBodyweight,
+      sets,
+    });
+  }
+
+  const { status, missing_fields } = computeStatus(
+    cards.map((c) => ({ is_bodyweight: c.is_bodyweight === true, sets: c.sets })),
+  );
+  return { rows, cards, status, missing_fields };
+}
+
 /**
  * 录入主图 —— 一句话进来，走到落库与卡片。
  *
@@ -78,6 +170,13 @@ export function buildTurnGraph(deps: TurnDeps) {
       .addNode('classify_intent', async (state) => {
         // 上一轮问了频率 / 天数，这一轮就是答案 —— 不重新分类
         if (planFollowup(state.message, state.history)) return { intent: 'plan' as const };
+        // 追加说法先走规则：模型容易把「补充」判成 edit
+        if (
+          !EDIT_RE.test(state.message) &&
+          (APPEND_RE.test(state.message) || SET_FRAGMENT_RE.test(state.message))
+        ) {
+          return { intent: 'append' as const };
+        }
         const out = await deps.llm.structured({
           system: INTENT_SYSTEM,
           input: state.message,
@@ -115,91 +214,98 @@ export function buildTurnGraph(deps: TurnDeps) {
         const date = bound.date;
         const splitLabel = bound.split_label;
 
-        const normalized = extracted.exercises.map((ex) => {
-          const norm = normalizeExerciseName(ex.raw_name);
-          return { ex, norm, isBodyweight: isBodyweightExercise(norm.exercise_id) };
+        const prepared = await prepareWorkout({
+          user_id: state.user_id,
+          extracted,
+          date,
+          bodyweightFor: deps.bodyweightFor,
         });
-
-        // 自重动作按「体重 + 额外负重」算容量；查不到体重就只记自重、不编数
-        const bodyweightKg = normalized.some((e) => e.isBodyweight) && deps.bodyweightFor
-          ? await deps.bodyweightFor({ user_id: state.user_id, date })
-          : null;
-
-        const rows: PersistExerciseInput[] = [];
-        const cards: WorkoutCardExercise[] = [];
-
-        for (const [i, { ex, norm, isBodyweight }] of normalized.entries()) {
-          const sets: (WorkoutCardSet & { order: number })[] = ex.mentioned_sets.map((s, j) => {
-            const conv = toKilograms(s.weight_kg, s.weight_unit, s.is_inferred);
-            const drops = s.drops?.length
-              ? s.drops.map((d) => toKilograms(d.weight_kg, s.weight_unit, s.is_inferred))
-              : null;
-            return {
-              order: j,
-              weight_kg: conv.weight_kg,
-              reps: s.reps,
-              set_type: s.set_type,
-              is_inferred: conv.is_inferred,
-              bodyweight_kg: isBodyweight ? bodyweightKg : null,
-              tags: normalizeSetTags(s.tags, Boolean(s.drops?.length)),
-              drops: drops?.map((d, k) => ({ weight_kg: d.weight_kg, reps: s.drops![k]!.reps ?? null })) ?? null,
-            };
-          });
-
-          const exerciseVolume = computeVolume(sets);
-          const cardSets = sets.map((s) => ({
-            weight_kg: s.weight_kg,
-            reps: s.reps,
-            set_type: s.set_type,
-            is_inferred: s.is_inferred,
-            bodyweight_kg: s.bodyweight_kg,
-            tags: s.tags,
-            drops: s.drops,
-          }));
-          cards.push({
-            raw_name: ex.raw_name, // 展示按用户原话，不换成别名归一后的名字
-            exercise_id: norm.exercise_id,
-            name_zh: norm.name_zh,
-            region_fallback: norm.region_fallback,
-            name_confidence: ex.name_confidence,
-            is_bodyweight: isBodyweight,
-            sets: cardSets,
-            volume_kg: exerciseVolume.total_kg,
-            working_sets: exerciseVolume.working_sets,
-          });
-
-          rows.push({
-            order: i,
-            raw_name: ex.raw_name,
-            exercise_id: norm.exercise_id,
-            name_confidence: ex.name_confidence,
-            region_fallback: norm.region_fallback,
-            is_bodyweight: isBodyweight,
-            sets,
-          });
-        }
-
-        const { status, missing_fields } = computeStatus(
-          cards.map((c) => ({ is_bodyweight: c.is_bodyweight === true, sets: c.sets })),
-        );
 
         const { session_id } = await deps.persistWorkout({
           user_id: state.user_id,
           date,
           split_label: splitLabel,
-          status,
-          missing_fields,
+          status: prepared.status,
+          missing_fields: prepared.missing_fields,
           notes: extracted.note,
-          exercises: rows,
+          exercises: prepared.rows,
         });
 
         return {
           record_ref: { type: 'workout' as const, id: session_id },
-          record_status: status,
-          missing_fields,
+          record_status: prepared.status,
+          missing_fields: prepared.missing_fields,
           session_date: date,
           session_split_label: splitLabel,
-          card_exercises: cards,
+          card_exercises: prepared.cards,
+        };
+      })
+
+      // ── 追加：补充刚刚 / 今天的训练（不新开一条） ──
+      .addNode('append_record', async (state) => {
+        let extracted: Workout;
+        try {
+          const out = await deps.llm.structured({
+            system: EXTRACTION_SYSTEM,
+            input: state.message,
+            schema: ExtractionSchema,
+            name: 'extraction',
+          });
+          if (out.kind === 'workout') extracted = out;
+          else return { card: { kind: 'chat' as const, reply: '饮食不支持追加，重新说一次这顿吃了什么就行。' } };
+        } catch (e) {
+          // 「第3组10个」这种短句可能让结构化输出为空 —— 不把 500 抛给用户，改成追问
+          rethrowIfLlmConfig(e);
+          return {
+            card: {
+              kind: 'chat' as const,
+              reply: '要在刚才那条训练里补哪个动作、几组几次？比如「补充蝴蝶机夹胸 40kg 4组12次」。',
+            },
+          };
+        }
+        if (extracted.exercises.length === 0) {
+          return {
+            card: {
+              kind: 'chat' as const,
+              reply: '要在刚才那条训练里补哪个动作、几组几次？比如「补充蝴蝶机夹胸 40kg 4组12次」。',
+            },
+          };
+        }
+        if (!deps.appendWorkout) {
+          return { card: { kind: 'chat' as const, reply: '追加记录暂时用不了，稍后再试。' } };
+        }
+
+        const bound = bindPendingDate({
+          dayHint: extracted.day_hint,
+          extractedSplit: extracted.split_label,
+          pending: state.pending_context,
+          now: now(),
+        });
+        const prepared = await prepareWorkout({
+          user_id: state.user_id,
+          extracted,
+          date: bound.date,
+          bodyweightFor: deps.bodyweightFor,
+        });
+        const { session_id, card } = await deps.appendWorkout({
+          user_id: state.user_id,
+          date: bound.date,
+          split_label: bound.split_label,
+          note: extracted.note,
+          status: prepared.status,
+          missing_fields: prepared.missing_fields,
+          exercises: prepared.rows,
+        });
+
+        return {
+          record_ref: { type: 'workout' as const, id: session_id },
+          record_status: card.status,
+          missing_fields: card.missing_fields,
+          session_date: card.date,
+          session_split_label: card.split_label,
+          card_exercises: card.exercises,
+          card,
+          notices: composeNotice(card.exercises, card.missing_fields),
         };
       })
 
@@ -441,6 +547,7 @@ export function buildTurnGraph(deps: TurnDeps) {
         return 'reject_node';
       })
       .addConditionalEdges('classify_intent', (state) => {
+        if (state.intent === 'append') return 'append_record';
         if (state.intent === 'record' || state.intent === 'mixed') return 'extract_record';
         if (state.intent === 'edit') return 'apply_edit';
         if (state.intent === 'query') return 'answer_query';
@@ -455,6 +562,7 @@ export function buildTurnGraph(deps: TurnDeps) {
       })
       .addEdge('extract_record', 'persist_record')
       .addEdge('persist_record', 'compose_card')
+      .addEdge('append_record', END)
       // 混合意图：先给录入卡片，再评估本轮刚落库的那条（空抽取不评估）
       .addConditionalEdges('compose_card', (state) =>
         state.intent === 'mixed' && state.record_ref?.type === 'workout' ? 'assess_node' : END,

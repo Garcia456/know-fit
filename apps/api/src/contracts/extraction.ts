@@ -67,6 +67,7 @@ export const ExtractionSchema = z.discriminatedUnion('kind', [WorkoutSchema, Mea
 /** 十类意图 */
 export const IntentSchema = z.enum([
   'record',
+  'append',
   'edit',
   'query',
   'assess',
@@ -101,6 +102,8 @@ export const EditRequestSchema = z.object({
     exercise_name: z.string().nullable(), // 动作名改成什么
     weight_kg: z.number().nullable(),
     reps: z.number().int().nullable(),
+    /** 要改第几组（1 起）；「第1组改成10个」填 1 */
+    set_number: z.number().int().positive().nullable().optional(),
   }),
 });
 

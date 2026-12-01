@@ -8,9 +8,12 @@ import type {
   UpdateSessionRequest,
 } from '../contracts/sessions.js';
 import type { MissingField } from '../contracts/extraction.js';
+import type { WorkoutCard } from '../contracts/turn.js';
+import type { PersistExerciseInput } from '../graph/deps.js';
 import { assessment, exerciseEntry, setEntry, workoutSession } from '../db/schema.js';
 import { normalizeExerciseName } from '../extraction/normalize.js';
 import { getDb } from './pool.js';
+import { persistWorkout } from './record.js';
 import { buildVolumeHook } from '../metrics/hook.js';
 import { computeVolume, type VolumeSet } from '../metrics/volume.js';
 import { isBodyweightExercise } from '../metrics/bodyweight.js';
@@ -251,6 +254,8 @@ export async function appendToSession(input: {
   user_id: string;
   session_id: string;
   patch: PatchSessionRequest;
+  /** 对话里的「补充刚刚的训练」可以追加到已完成的记录；PATCH 补全仍只收 incomplete */
+  allow_complete?: boolean;
 }): Promise<SessionDetail | 'not_found' | 'complete'> {
   const db = getDb();
   const found = await db
@@ -260,7 +265,7 @@ export async function appendToSession(input: {
     .limit(1);
   const session = found[0];
   if (!session) return 'not_found';
-  if (session.status === 'complete') return 'complete';
+  if (session.status === 'complete' && !input.allow_complete) return 'complete';
 
   await db.transaction(async (tx) => {
     const existing = await tx
@@ -628,4 +633,109 @@ export async function deleteSession(input: {
     await tx.delete(workoutSession).where(eq(workoutSession.id, input.session_id));
     return true;
   });
+}
+/** 把库里一条训练映射成对话卡片 —— 追加后要回一整条，不是只回新增那部分 */
+export function workoutCardFromDetail(detail: SessionDetail): WorkoutCard {
+  return {
+    kind: 'workout',
+    session_id: detail.session_id,
+    date: detail.date,
+    split_label: detail.split_label,
+    status: detail.status,
+    missing_fields: detail.missing_fields,
+    exercises: detail.exercises.map((exercise) => {
+      const volume = computeVolume(exercise.sets);
+      return {
+        raw_name: exercise.raw_name,
+        exercise_id: exercise.exercise_id,
+        name_zh: exercise.name_zh,
+        region_fallback: exercise.region_fallback,
+        name_confidence: exercise.name_confidence ?? 'low',
+        is_bodyweight: exercise.is_bodyweight,
+        sets: exercise.sets.map((set) => ({
+          weight_kg: set.weight_kg,
+          reps: set.reps,
+          set_type: set.set_type,
+          is_inferred: set.is_inferred,
+          bodyweight_kg: set.bodyweight_kg,
+          tags: set.tags,
+          drops: set.drops,
+        })),
+        volume_kg: volume.total_kg,
+        working_sets: volume.working_sets,
+      };
+    }),
+    volume_kg: detail.volume.total_volume_kg,
+    working_sets: detail.volume.working_sets,
+    note: detail.note,
+    hook: detail.hook,
+  };
+}
+
+/**
+ * 对话里的「补充刚刚的训练」：优先追加到同一天最近一条记录，
+ * 没有记录才新建。与 PATCH 补全不同，这里允许追加到已完成的记录。
+ */
+export async function appendWorkoutCard(input: {
+  user_id: string;
+  date: string;
+  split_label: string | null;
+  note: string | null;
+  status: 'complete' | 'incomplete';
+  missing_fields: MissingField[];
+  exercises: PersistExerciseInput[];
+}): Promise<{ session_id: string; card: WorkoutCard }> {
+  const db = getDb();
+  const existing = await db
+    .select({ id: workoutSession.id, splitLabel: workoutSession.splitLabel })
+    .from(workoutSession)
+    .where(and(eq(workoutSession.userId, input.user_id), eq(workoutSession.date, input.date)))
+    .orderBy(desc(workoutSession.createdAt))
+    .limit(1);
+
+  const session = existing[0];
+  if (session) {
+    if (session.splitLabel === null && input.split_label !== null) {
+      await db
+        .update(workoutSession)
+        .set({ splitLabel: input.split_label })
+        .where(eq(workoutSession.id, session.id));
+    }
+
+    const appended = await appendToSession({
+      user_id: input.user_id,
+      session_id: session.id,
+      allow_complete: true,
+      patch: {
+        note: input.note,
+        exercises: input.exercises.map((exercise) => ({
+          raw_name: exercise.raw_name,
+          exercise_id: exercise.exercise_id,
+          region_fallback: exercise.region_fallback,
+          sets: exercise.sets.map((set) => ({
+            weight_kg: set.weight_kg,
+            reps: set.reps,
+            set_type: set.set_type,
+            is_inferred: set.is_inferred,
+          })),
+        })),
+      },
+    });
+    if (appended !== 'not_found' && appended !== 'complete') {
+      return { session_id: appended.session_id, card: workoutCardFromDetail(appended) };
+    }
+  }
+
+  const { session_id } = await persistWorkout({
+    user_id: input.user_id,
+    date: input.date,
+    split_label: input.split_label,
+    status: input.status,
+    missing_fields: input.missing_fields,
+    notes: input.note,
+    exercises: input.exercises,
+  });
+  const detail = await getSessionDetail({ user_id: input.user_id, session_id });
+  if (!detail) throw new Error('追加训练后读不到 session');
+  return { session_id, card: workoutCardFromDetail(detail) };
 }

@@ -18,6 +18,8 @@ export const FAKE_UNSUPPORTED_MARK = '【不支撑】';
 // 顺序有讲究：先判闲聊 —— 「我不太想练了」同时含「练」，但不该被当记录
 // ⚠️ 关键词只能是**子串**：「不想」匹配不到「不太想」（中间隔了个「太」）
 const EDIT_HINTS = ['改成', '改为', '改到', '换成', '调成', '更正', '记错了', '说错了'];
+const APPEND_HINTS = ['补充', '追加', '再补', '加一个', '加个'];
+const SET_FRAGMENT = /第\s*[一二三四五六七八九十\d]+\s*组/;
 const QUERY_HINTS = [
   '练了什么', '练了啥', '练的什么', '练过什么', '训练记录', '查一下', '看看记录', '做了什么训练',
   '容量',
@@ -40,6 +42,8 @@ function classifyIntent(input: string): Intent {
 
   if (/体重|称了/.test(input)) return 'weight';
   if (has(input, EDIT_HINTS)) return 'edit';
+  // 「补充刚刚的训练」「第3组10个」是在已有训练上追加；没有动作名时后面会追问
+  if (has(input, APPEND_HINTS) || SET_FRAGMENT.test(input)) return 'append';
   if (has(input, QUERY_HINTS)) return 'query';
   if (has(input, CHAT_HINTS)) return 'chat';
   if (has(input, PLAN_HINTS)) return 'plan';

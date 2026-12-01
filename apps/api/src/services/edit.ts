@@ -6,6 +6,7 @@ import { tryResolveDate } from '../extraction/dates.js';
 import { normalizeExerciseName } from '../extraction/normalize.js';
 import { isBodyweightExercise } from '../metrics/bodyweight.js';
 import { loadSessionEntries, type EntrySets } from './correction.js';
+import { getSessionDetail, updateSession, workoutCardFromDetail } from './history.js';
 import { getDb } from './pool.js';
 import { bodyweightOn } from './profile.js';
 
@@ -151,7 +152,41 @@ export async function applyEdit(input: {
   }
 
   const editsEntry = changeName !== null || changes.weight_kg !== null || changes.reps !== null;
+  const setNumber = changes.set_number ?? null;
   if (editsEntry && !entry) {
+    // 「第1组改成10个」没说动作名：默认改最近一条训练里的最后一个动作
+    if (setNumber !== null && changeName === null) {
+      if (changeHint) {
+        return chat('日期和组数不要一次改，分开说这两件事。');
+      }
+      const detail = await getSessionDetail({ user_id: input.user_id, session_id: session.id });
+      const exercise = detail?.exercises[detail.exercises.length - 1];
+      if (!detail || !exercise) return chat('这条训练还没有动作，先补一个动作再改组数。');
+      const index = setNumber - 1;
+      if (index < 0 || index >= exercise.sets.length) {
+        return chat(`这条训练只有 ${exercise.sets.length} 组，没有第 ${setNumber} 组。`);
+      }
+
+      const updated = await updateSession({
+        user_id: input.user_id,
+        session_id: session.id,
+        patch: {
+          exercises: detail.exercises.map((ex) => ({
+            raw_name: ex.raw_name,
+            sets: ex.sets.map((set, i) => ({
+              weight_kg: ex === exercise && i === index ? (changes.weight_kg ?? set.weight_kg) : set.weight_kg,
+              reps: ex === exercise && i === index ? (changes.reps ?? set.reps) : set.reps,
+              set_type: set.set_type,
+              tags: set.tags,
+              drops: set.drops,
+            })),
+          })),
+          note: detail.note,
+        },
+      });
+      if (updated === 'not_found') return chat('没有找到这条训练，这次没动数据。');
+      return workoutCardFromDetail(updated);
+    }
     return chat('要改哪个动作？可以说「把今天的卧推重量改成 80kg」。');
   }
 

@@ -2,7 +2,7 @@ import type { AssessmentCard } from '../contracts/assessment.js';
 import type { TrainingFrequency } from '../contracts/sessions.js';
 import type { EditRequest, MissingField, QueryRequest, RecordStatus } from '../contracts/extraction.js';
 import type { VolumeHook } from '../contracts/metrics.js';
-import type { KnowledgeCard, TurnCard, WorkoutCardExercise, WorkoutCardSet } from '../contracts/turn.js';
+import type { KnowledgeCard, TurnCard, WorkoutCard, WorkoutCardExercise, WorkoutCardSet } from '../contracts/turn.js';
 import type { TrainingBand, TurnHistoryItem } from './state.js';
 import type { LlmClient } from '../llm/client.js';
 
@@ -55,6 +55,19 @@ export interface TurnDeps {
    * 好处：图可以不连库地测（条件边、卡片），而写库实现留在服务层。
    */
   persistWorkout: (input: PersistWorkoutInput) => Promise<{ session_id: string }>;
+  /**
+   * 追加到同一天最近一条训练；没有记录时由服务层新建。
+   * 返回合并后的完整卡片 —— 追加后用户要看到整条训练，不只是新增那部分。
+   */
+  appendWorkout?: (input: {
+    user_id: string;
+    date: string;
+    split_label: string | null;
+    note: string | null;
+    status: RecordStatus;
+    missing_fields: MissingField[];
+    exercises: PersistExerciseInput[];
+  }) => Promise<{ session_id: string; card: WorkoutCard }>;
   /**
    * 数据钩子也由调用方注入 —— 它要读历史记录算环比，同样不归图管。
    * 不注入时卡片不带钩子。

@@ -56,6 +56,8 @@ export function planFollowup(
   const previous = [...history].reverse().find((h) => h.role === 'assistant')?.content ?? '';
   if (previous.includes('训练频率') && frequencyIn(message)) return 'frequency';
   if (previous.includes('每周能练几天') && weeklyDaysIn(message) !== null) return 'days';
+  // 上一轮已经出了计划，用户只回一个分化名 —— 是补充频率重排，不是知识问答
+  if (previous.startsWith('训练计划：') && frequencyIn(message)) return 'frequency';
   return null;
 }
 

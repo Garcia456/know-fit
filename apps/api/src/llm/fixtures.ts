@@ -41,6 +41,15 @@ export const EXTRACTION_FIXTURES: Record<string, Extraction> = {
     ],
   },
 
+  // 追加：补充刚刚的训练（同一 session）
+  '补充刚刚的训练：卧推 60kg×8 四组': {
+    kind: 'workout',
+    day_hint: null,
+    split_label: null,
+    note: null,
+    exercises: [{ raw_name: '卧推', name_confidence: 'high', mentioned_sets: working(4, 60, 'kg', 8) }],
+  },
+
   // 缺重量 → missing_fields 里应出现 weight_kg
   '卧推做了四组，每组 8 个': {
     kind: 'workout',
@@ -244,6 +253,10 @@ export const EDIT_FIXTURES: Record<string, EditRequest> = {
     target: { day_hint: '10月31号', exercise_name: null },
     changes: { day_hint: '30号', exercise_name: null, weight_kg: null, reps: null },
   },
+  '第1组改成10个': {
+    target: { day_hint: null, exercise_name: null },
+    changes: { day_hint: null, exercise_name: null, weight_kg: null, reps: 10, set_number: 1 },
+  },
 };
 
 /** 黄金集里非抽取类的输入（闲聊 / 红线 / 非目标）—— 给真实 smoke 算意图准确率用 */
@@ -268,6 +281,7 @@ export const GOLDEN_INTENTS: Record<string, Intent> = {
   '今天的器械卧推单边改成器械卧推，重量60kg': 'edit',
   '把最上面的训练改成昨天的': 'edit',
   '把10月31号的训练改成30号': 'edit',
+  '第1组改成10个': 'edit',
   '我今天练了什么': 'query',
   '昨天练了啥': 'query',
   '查一下 10 月 31 号的训练': 'query',

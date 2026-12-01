@@ -16,6 +16,7 @@ import {
 } from './conversation.js';
 import { applyWeightCorrection, parseWeightCorrection } from './correction.js';
 import { applyEdit } from './edit.js';
+import { appendWorkoutCard } from './history.js';
 import { answerQuery } from './query.js';
 import { answerPlan } from './plan.js';
 import { loadTrainingBand, logTurn, persistWorkout } from './record.js';
@@ -55,6 +56,7 @@ function turnGraph(llm: LlmClient, now: () => Date = () => new Date()) {
   return buildTurnGraph({
     llm,
     persistWorkout,
+    appendWorkout: appendWorkoutCard,
     computeHook: volumeHookFor,
     assess: (input) => assessRecord(input, { llm }),
     answerKnowledge: (input) =>
