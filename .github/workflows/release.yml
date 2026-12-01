@@ -1,16 +1,7 @@
-# ─────────────────────────────────────────────────────────────────────
-# 发布：构建并推送生产镜像到 GHCR
-#
-# ⚠️ 只构建，不部署 —— 服务器 SSH 私钥不进 GitHub。
-#    部署由作者在服务器上执行 scripts/deploy.sh <tag>。
-#
-# tag 用提交短哈希（不可变），同时维护 latest 方便手动拉取；
-# 回滚时按 sha tag 切回，不依赖 latest。
-#
-# 🔴 镜像里不含任何密钥：.env / deploy/.env.production 由 .dockerignore 挡住，
-#    运行期从服务器上的 deploy/.env.production 注入。
-#    换 API key 不需要重新构建镜像。
-# ─────────────────────────────────────────────────────────────────────
+# 构建并推送生产镜像到 GHCR。
+# 只构建、不部署：部署在服务器上手动执行 scripts/deploy.sh <tag>。
+# tag 用提交短哈希（不可变），latest 仅便于手动拉取；回滚按 sha tag 切回。
+# 镜像不含密钥：.env 与 deploy/.env.production 由 .dockerignore 挡住，运行期注入。
 name: Release
 
 on:

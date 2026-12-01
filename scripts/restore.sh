@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
-# ─────────────────────────────────────────────────────────────────────
-# 恢复演练（不碰生产库）
-#
+# 恢复演练（不碰生产库）。
 # 用法：bash scripts/restore.sh backups/knowfit-xxxx.dump
-#
-# 会新建临时库 knowfit_restore_YYYYmmdd_HHMMSS，导入后打印行数；
-# 确认无误后可手动删除，或留给作者检查。
-# ─────────────────────────────────────────────────────────────────────
+# 新建临时库 knowfit_restore_YYYYmmdd_HHMMSS，导入后打印行数；确认无误后按提示删除。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

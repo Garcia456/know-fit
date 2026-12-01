@@ -1,9 +1,6 @@
 # 站点地址由 APP_SITE_ADDR 决定：
-#   有域名 → knowfit.example.com   （Caddy 自动申请 / 续期 TLS）
-#   无域名 → http://:80            （只走 HTTP，仅供作者 / 可信测试）
-#
-# ⚠️ 2026-11-02 起不再有 Basic Auth：浏览器弹窗已移除。
-#    准入边界改为「登录 + 限流」；先部署 dev-013 再放开入口。
+#   有域名 → knowfit.example.com（Caddy 自动申请 / 续期 TLS）
+#   无域名 → http://:80（只走 HTTP，仅限受控测试）
 {$APP_SITE_ADDR:http://:80} {
 	encode zstd gzip
 

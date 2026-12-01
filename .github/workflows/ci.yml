@@ -1,20 +1,7 @@
-# ─────────────────────────────────────────────────────────────────────
-# know-fit CI
-#
-# 🔴 与本地同源：本工作流跑的就是 `bash scripts/check-dev.sh` ——
-#    CI 不另写一套命令。唯一的差别是数据库的来源：
-#    本地是 `pnpm db:up`（compose），CI 是下面的 services: 容器，
-#    故 CI 侧设 SKIP_DB_UP=1 让脚本跳过 db:up。
-#
-# 🔴 CI 里不许有任何 key、不许有 `secrets.*`：
-#    check-dev.sh 显式以 LLM_PROVIDER=fake 起服务，全链路不联网。
-#    真实模型的准确率只能在作者本地跑 `llm:smoke`。
-#
-# 🔴 数据库容器：
-#    镜像 tag 与 docker-compose.yml **同一串** —— 版本漂移会让
-#    「HNSW 行为变了」变成无法复现的 bug。
-#    口令是本地开发用的那串（不是机密）：CI 容器一次性、随 runner 销毁。
-# ─────────────────────────────────────────────────────────────────────
+# CI 与本地跑同一个闸门：bash scripts/check-dev.sh。
+# 库由下方 services: 提供，故设 SKIP_DB_UP=1 跳过 pnpm db:up。
+# 全程 LLM_PROVIDER=fake，不联网，不需要任何密钥。
+# pgvector 镜像 tag 必须与 docker-compose.yml 保持一致。
 name: CI
 
 on:
@@ -56,8 +43,7 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      # 执行闸门：db（外部提供）→ verify → 探活 → 端到端往返
-      # 失败时把 dev server 日志一起打出来，否则「探活失败」没法定因
+      # 失败时打印 dev server 日志，否则「探活失败」无法定因
       - name: Gate (scripts/check-dev.sh)
         env:
           SKIP_DB_UP: '1'

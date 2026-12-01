@@ -1,14 +1,10 @@
-# ─────────────────────────────────────────────────────────────
-# 生产编排（单机，受控演示）
-#
-# 用法（在仓库根目录、服务器上）：
+# 生产编排（单机，受控演示）。
+# 在仓库根目录、服务器上：
 #   docker compose --env-file deploy/.env.production -f compose.prod.yml pull
 #   docker compose --env-file deploy/.env.production -f compose.prod.yml run --rm migrate
 #   docker compose --env-file deploy/.env.production -f compose.prod.yml up -d
-#
 # 只有 caddy 对外发布端口；db / api / web 只在内部网络。
-# 🔴 镜像 tag 必须不可变（sha-xxxx），不要用 latest 做回滚依据。
-# ─────────────────────────────────────────────────────────────
+# 镜像 tag 必须不可变（sha-xxxx），不要用 latest 做回滚依据。
 name: knowfit-prod
 
 x-logging: &default-logging
