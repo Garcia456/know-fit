@@ -7,6 +7,9 @@ const VIEW_SIZE = 24;
 const CENTER = VIEW_SIZE / 2;
 const SPREAD = 7.25;
 const PLAYBACK_RATE = 0.6;
+const BREATHE_AMPLITUDE = 0.13;
+const BREATHE_PERIOD_SECONDS = 2.3;
+const ICON_ROTATION_SPEED = 0.28;
 
 const LATTICE_POINTS: Point3[] = [];
 for (const x of [-1, 0, 1]) {
@@ -85,18 +88,24 @@ function projectFrame(seconds: number, allowTwist: boolean): DotFrame[] {
   const layer = ((step * 2) % 3) - 1;
   const direction = step % 2 === 0 ? 1 : -1;
   const turn = direction * (Math.PI / 2) * backOut(Math.min(1, Math.max(0, local)));
-  const breathe = 1 + 0.085 * Math.sin((seconds / 2.3) * Math.PI * 2);
+  const breathe =
+    1 + BREATHE_AMPLITUDE * Math.sin((seconds / BREATHE_PERIOD_SECONDS) * Math.PI * 2);
   const spin = seconds * 0.55;
   const tilt = 1.22 + 0.05 * Math.sin(seconds * 1.7);
   const roll = 0.08 * Math.sin(seconds * 0.9);
+  const iconRotation = seconds * ICON_ROTATION_SPEED;
+  const iconCosine = Math.cos(iconRotation);
+  const iconSine = Math.sin(iconRotation);
 
   return DOT_POINTS.map(({ raw, sphere }) => {
     const moving = twisting && raw[axis] === layer;
     const base = moving ? rotateAroundAxis(sphere, axis, turn) : sphere;
     const rotated = rotatePoint(base, tilt, spin, roll);
-    const x = rotated[0] * breathe;
-    const y = rotated[1] * breathe;
+    const scaledX = rotated[0] * breathe;
+    const scaledY = rotated[1] * breathe;
     const z = rotated[2] * breathe;
+    const x = scaledX * iconCosine - scaledY * iconSine;
+    const y = scaledX * iconSine + scaledY * iconCosine;
     const depth = (z + 1) / 2;
     const perspective = 1 + z * 0.12;
     return {
