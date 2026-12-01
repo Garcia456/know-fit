@@ -28,6 +28,7 @@
     "turn:cost:eval": "node evals/turn-cost/run.mjs",
     "turn:usage:eval": "node evals/turn-usage/run.mjs",
     "scenarios:eval": "node evals/scenarios/run.mjs",
+    "scenarios:check": "node evals/scenarios/check-dataset.mjs",
     "eval:report": "node --disable-warning=ExperimentalWarning evals/report.mjs",
     "metrics:recovery": "node --env-file-if-exists=../../.env --import tsx src/metrics/recovery-cli.ts"
   },

@@ -286,6 +286,8 @@ function summarizeRows(rows) {
 function aggregate(row, resultRows) {
   const byProvider = new Map();
   const byIntent = new Map();
+  const byScenario = new Map();
+  const byCapability = new Map();
   const metrics = new Map();
 
   for (const result of resultRows) {
@@ -298,6 +300,16 @@ function aggregate(row, resultRows) {
     if (intent) {
       if (!byIntent.has(intent)) byIntent.set(intent, []);
       byIntent.get(intent).push(result);
+    }
+    for (const [key, map] of [
+      ['scenario', byScenario],
+      ['capability', byCapability],
+    ]) {
+      const value = typeof metadata?.[key] === 'string' ? metadata[key] : null;
+      if (value) {
+        if (!map.has(value)) map.set(value, []);
+        map.get(value).push(result);
+      }
     }
 
     const grading = parseJson(result.grading_result) ?? {};
@@ -319,6 +331,8 @@ function aggregate(row, resultRows) {
     overall: summarizeRows(resultRows),
     providers: [...byProvider.entries()].map(([label, rows]) => ({ label, ...summarizeRows(rows) })),
     intents: [...byIntent.entries()].map(([intent, rows]) => ({ intent, ...summarizeRows(rows) })),
+    scenarios: [...byScenario.entries()].map(([scenario, rows]) => ({ scenario, ...summarizeRows(rows) })),
+    capabilities: [...byCapability.entries()].map(([capability, rows]) => ({ capability, ...summarizeRows(rows) })),
     metrics: [...metrics.values()].sort((a, b) => a.name.localeCompare(b.name)),
     detail: resultRows.map((result) => {
       const testCase = parseJson(result.test_case) ?? {};
@@ -381,6 +395,32 @@ function renderMarkdown(report, opts) {
         const perTest = it.cost === null || it.tests === 0 ? null : it.cost / it.tests;
         lines.push(
           `| ${INTENT_LABELS[it.intent] ?? it.intent} | ${it.tests} | ${it.passed} | ${pct(it.passed, it.tests)} | ${tokens(it.requests)} | ${tokens(it.inputTokens)} | ${tokens(it.outputTokens)} | ${money(it.cost)} | ${money(perTest)} | ${ms(it.latencyAvg)} |`,
+        );
+      }
+      lines.push('');
+    }
+
+    if (item.scenarios.length > 0) {
+      lines.push('**按场景**', '');
+      lines.push('| 场景 | 用例 | 通过 | 通过率 | 请求 | 输入 token | 输出 token | 总费用（元） | 平均费用 | 时延 avg |');
+      lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+      for (const group of item.scenarios) {
+        const perTest = group.cost === null || group.tests === 0 ? null : group.cost / group.tests;
+        lines.push(
+          `| ${group.scenario} | ${group.tests} | ${group.passed} | ${pct(group.passed, group.tests)} | ${tokens(group.requests)} | ${tokens(group.inputTokens)} | ${tokens(group.outputTokens)} | ${money(group.cost)} | ${money(perTest)} | ${ms(group.latencyAvg)} |`,
+        );
+      }
+      lines.push('');
+    }
+
+    if (item.capabilities.length > 0) {
+      lines.push('**按能力**', '');
+      lines.push('| 能力 | 用例 | 通过 | 通过率 | 请求 | 输入 token | 输出 token | 总费用（元） | 平均费用 | 时延 avg |');
+      lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+      for (const group of item.capabilities) {
+        const perTest = group.cost === null || group.tests === 0 ? null : group.cost / group.tests;
+        lines.push(
+          `| ${group.capability} | ${group.tests} | ${group.passed} | ${pct(group.passed, group.tests)} | ${tokens(group.requests)} | ${tokens(group.inputTokens)} | ${tokens(group.outputTokens)} | ${money(group.cost)} | ${money(perTest)} | ${ms(group.latencyAvg)} |`,
         );
       }
       lines.push('');

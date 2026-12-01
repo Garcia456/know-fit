@@ -43,6 +43,7 @@ apps/api/evals/rag/report-*.md
 apps/api/evals/rag/results-*.jsonl
 apps/api/evals/rag/states.jsonl
 apps/api/evals/rag-retrieval/tests.jsonl
+apps/api/evals/scenarios/tests.jsonl
 # states.template.jsonl 是模板（无真实数据），随公开仓一起保留。
 
 # ── 本地 AI 协作工作件 ────────────────────────────────────────

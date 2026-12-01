@@ -1,6 +1,6 @@
 # 评测脚手架
 
-五组评测 + 一份只读汇总报告。全部**不进 CI / `check-dev.sh`** ——
+五组评测 + 一组产品场景评测 + 一份只读汇总报告。全部**不进 CI / `check-dev.sh`** ——
 它们要真实模型、真库，部分要 key；CI 的契约是免费、确定性、不联网。
 
 | 目录 | 评什么 | 判据 |
@@ -10,6 +10,7 @@
 | [`rag-retrieval/`](rag-retrieval/) | 检索层：baseline vs 同源配额 | hit@5 / 多样性 / 配额 / 推日专属命中 |
 | [`turn-cost/`](turn-cost/) | 知识问询全链路：调用次数 / token / 费用（元） | 调用次数与费用齐全 |
 | [`turn-usage/`](turn-usage/) | 录入 / 评估 / 计划三条链路：调用次数 / token / 费用（元） | 路由、调用次数、费用齐全 |
+| [`scenarios/`](scenarios/) | 产品级场景（单轮 + 多轮）：典型 / 边界 / 对抗 | 端到端卡片与落库结果；70/20/10 |
 
 数据集不随公开仓发布（`claim-type/dataset.jsonl`、`rag/queries.jsonl` 等被
 [`.publicignore`](../../../.publicignore) 排除）。`tests.template.jsonl` 是可公开的通用模板；

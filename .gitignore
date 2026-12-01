@@ -60,5 +60,8 @@ session-handoff.md
 feature_list.json
 init.sh
 
+# 评测数据（含博主转写原文；评测脚本与 README 保留）
+apps/api/evals/scenarios/tests.jsonl
+
 # 文档
 /docs

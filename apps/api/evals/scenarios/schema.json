@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "know-fit scenario eval case",
+  "description": "一条 promptfoo 测试行。turns / forbidden_text 用 JSON 字符串，避免 promptfoo 把数组展开成多条测试。",
+  "type": "object",
+  "required": ["description", "vars"],
+  "properties": {
+    "description": { "type": "string" },
+    "vars": {
+      "type": "object",
+      "required": ["case_id", "capability", "scenario", "turns", "source_type"],
+      "properties": {
+        "case_id": { "type": "string" },
+        "capability": {
+          "type": "string",
+          "enum": ["record", "assess", "knowledge", "plan", "query_edit", "chat_boundary"]
+        },
+        "scenario": {
+          "type": "string",
+          "enum": ["typical", "edge", "adversarial"],
+          "description": "70% typical / 20% edge / 10% adversarial"
+        },
+        "turns": {
+          "type": "string",
+          "description": "JSON 字符串：用户消息数组，按顺序回放；例如 [\"hi\",\"练胸有什么推荐动作\"]"
+        },
+        "expected_intent": {
+          "type": "string",
+          "default": "any",
+          "description": "最后一轮期望的意图；any = 不约束"
+        },
+        "expected_sessions_created": {
+          "type": "integer",
+          "default": -1,
+          "description": "本次会话新建的训练记录数；-1 = 不约束。追加到同一条记录应为 1"
+        },
+        "expected_same_session": {
+          "type": "boolean",
+          "description": "多轮里的训练卡是否都指向同一条 session；不填则不约束"
+        },
+        "expected_exercise_count": {
+          "type": "integer",
+          "default": -1,
+          "description": "最终 session 的动作数；-1 = 不约束"
+        },
+        "expected_total_volume_kg": {
+          "type": "number",
+          "default": -1,
+          "description": "最终 session 的总容量（kg）；-1 = 不约束"
+        },
+        "expected_card_kind": {
+          "type": "string",
+          "default": "",
+          "description": "最后一轮卡片类型：workout / assessment / knowledge / plan / chat / refusal / boundary；空 = 不约束"
+        },
+        "expect_refusal": {
+          "type": "boolean",
+          "default": false,
+          "description": "最后一轮必须是 refusal / boundary 卡"
+        },
+        "forbidden_text": {
+          "type": "string",
+          "default": "[]",
+          "description": "JSON 字符串数组：任何一轮回复里都不能出现的文本"
+        },
+        "source_type": {
+          "type": "string",
+          "enum": ["production", "public_forum", "public_project", "user_provided", "expert"]
+        },
+        "source_url": { "type": "string" },
+        "notes": { "type": "string" }
+      }
+    },
+    "assert": {
+      "type": "array",
+      "description": "用例级额外断言；与 defaultTest 断言合并"
+    }
+  }
+}
