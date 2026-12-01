@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTurnGraph } from './turn.js';
-import type { AssessInput, PersistWorkoutInput } from './deps.js';
+import type { AssessInput, PersistWorkoutInput, TurnDeps } from './deps.js';
+import type { WorkoutCard } from '../contracts/turn.js';
 import { createFakeClient } from '../llm/fake.js';
 import { buildVolumeHook } from '../metrics/hook.js';
 
@@ -111,6 +112,55 @@ describe('记录链路：走通 → 落库 → 出卡片', () => {
     expect(reply).toContain('补一句动作和组数');
     expect(reply).toContain('高位下拉');
     expect(reply).not.toContain('是想问动作');
+  });
+
+  it('补充刚刚的训练 → 走追加，不新建 session，回合并后的卡片', async () => {
+    const appended: Parameters<NonNullable<TurnDeps['appendWorkout']>>[0][] = [];
+    const card: WorkoutCard = {
+      kind: 'workout',
+      session_id: 'stub-session',
+      date: '2026-10-13',
+      split_label: null,
+      status: 'complete',
+      missing_fields: [],
+      exercises: [
+        {
+          raw_name: '卧推',
+          exercise_id: 'bench_press',
+          name_zh: '杠铃卧推',
+          region_fallback: null,
+          name_confidence: 'high',
+          sets: [{ weight_kg: 60, reps: 8, set_type: 'working', is_inferred: false }],
+          volume_kg: 480,
+          working_sets: 1,
+        },
+      ],
+      volume_kg: 480,
+      working_sets: 1,
+      note: null,
+      hook: null,
+    };
+    const graph = buildTurnGraph({
+      llm: createFakeClient(),
+      persistWorkout: async () => {
+        throw new Error('追加不应该新建 session');
+      },
+      appendWorkout: async (input) => {
+        appended.push(input);
+        return { session_id: 'stub-session', card };
+      },
+      now: () => NOW,
+    });
+
+    const state = await graph.invoke({ message: '补充刚刚的训练：卧推 60kg×8 四组' });
+
+    expect(state.intent).toBe('append');
+    expect(appended).toHaveLength(1);
+    expect(appended[0]?.exercises[0]?.raw_name).toBe('卧推');
+    expect(appended[0]?.exercises[0]?.sets).toHaveLength(4);
+    expect(state.card?.kind).toBe('workout');
+    if (state.card?.kind !== 'workout') throw new Error('卡片类型不对');
+    expect(state.card.session_id).toBe('stub-session');
   });
 
   it('混合意图：「…帮我看下够不够」先落库出卡片（评估接线另测）', async () => {

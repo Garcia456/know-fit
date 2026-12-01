@@ -18,6 +18,7 @@ const USERS = [
   '00000000-0000-4000-8000-0000000000a5',
   '00000000-0000-4000-8000-0000000000a6',
   '00000000-0000-4000-8000-0000000000a7',
+  '00000000-0000-4000-8000-0000000000a8',
 ];
 
 const NOW = new Date('2032-02-10T09:00:00');
@@ -106,6 +107,33 @@ describe('applyEdit：改动作名与重量', () => {
     );
     expect(rows.rows.every((r) => r.raw_name === '器械卧推')).toBe(true);
     expect(rows.rows.every((r) => r.weight_kg === 60)).toBe(true);
+  });
+});
+
+describe('applyEdit：没有动作名时按组号改最近一条', () => {
+  it('「第1组改成10个」→ 最近一条最后一个动作的第 1 组改为 10 次', async () => {
+    const user_id = USERS[7]!;
+    await persistWorkout(
+      workout({
+        user_id,
+        date: '2032-02-10',
+        exercises: [{ name: '深蹲', weight: 60, reps: 5, sets: 5 }],
+      }),
+    );
+
+    const card = await applyEdit({
+      user_id,
+      now: NOW,
+      request: {
+        target: { day_hint: null, exercise_name: null },
+        changes: { day_hint: null, exercise_name: null, weight_kg: null, reps: 10, set_number: 1 },
+      },
+    });
+
+    expect(card.kind).toBe('workout');
+    if (card.kind !== 'workout') throw new Error('unreachable');
+    expect(card.exercises[0]?.sets[0]?.reps).toBe(10);
+    expect(card.volume_kg).toBe(1800); // 60 × (10 + 5 + 5 + 5 + 5)
   });
 });
 

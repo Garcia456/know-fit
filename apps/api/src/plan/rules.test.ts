@@ -50,6 +50,11 @@ describe('planFollowup：上一轮在问就接回计划', () => {
     expect(planFollowup('每周 3 天', history)).toBe('days');
   });
 
+  it('上一轮已经出了计划，这一轮回分化名 → 重排计划', () => {
+    const history = [{ role: 'assistant' as const, content: '训练计划：周训练计划（三分化）' }];
+    expect(planFollowup('三分化', history)).toBe('frequency');
+  });
+
   it('接不上就不抢路由', () => {
     const history = [{ role: 'assistant' as const, content: '你好，想记什么？' }];
     expect(planFollowup('三分化', history)).toBeNull();

@@ -5,6 +5,7 @@ import { SINGLE_USER_ID } from '../graph/state.js';
 import type { PersistWorkoutInput } from '../graph/deps.js';
 import {
   appendToSession,
+  appendWorkoutCard,
   deleteSession,
   getSessionDetail,
   listHistory,
@@ -149,6 +150,57 @@ describe('appendToSession', () => {
       },
     });
     expect(result).toBe('not_found');
+  });
+});
+
+describe('appendWorkoutCard', () => {
+  it('追加到同一天已有的完整记录，回合并后的整条卡片', async () => {
+    const { session_id } = await persistWorkout({
+      user_id: SINGLE_USER_ID,
+      date: '2031-03-05',
+      split_label: 'e2e-append',
+      status: 'complete',
+      missing_fields: [],
+      notes: null,
+      exercises: [
+        {
+          order: 0,
+          raw_name: 'e2e-append-卧推',
+          exercise_id: null,
+          name_confidence: 'high',
+          region_fallback: null,
+          sets: [{ order: 0, weight_kg: 60, reps: 8, set_type: 'working', is_inferred: false }],
+        },
+      ],
+    });
+
+    try {
+      const result = await appendWorkoutCard({
+        user_id: SINGLE_USER_ID,
+        date: '2031-03-05',
+        split_label: 'e2e-append',
+        note: null,
+        status: 'complete',
+        missing_fields: [],
+        exercises: [
+          {
+            order: 0,
+            raw_name: 'e2e-append-飞鸟',
+            exercise_id: null,
+            name_confidence: 'high',
+            region_fallback: null,
+            sets: [{ order: 0, weight_kg: 10, reps: 12, set_type: 'working', is_inferred: false }],
+          },
+        ],
+      });
+
+      expect(result.session_id).toBe(session_id);
+      expect(result.card.exercises).toHaveLength(2);
+      expect(result.card.volume_kg).toBe(600); // 60×8 + 10×12
+      expect(result.card.status).toBe('complete');
+    } finally {
+      await deleteSession({ user_id: SINGLE_USER_ID, session_id });
+    }
   });
 });
 
