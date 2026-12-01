@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-/**
- * 端到端 —— 注册邮箱验证 / 免费额度 / 邀请码解锁 / 自带 Key。
- *
- * 用一个全新账号走 HTTP：
- *   1. 先发邮箱验证码；错误验证码 → 400，账号不会创建
- *   2. 正确验证码 → 注册成功且 email_verified=true，/account/ai 额度 0 / 20
- *   3. /turns → 200，免费次数 +1
- *   4. 白名单外模型 → 400，且不发探测；探测失败 → 502，Key 不落库、响应不带明文
- *   5. 错邀请码 → 403；对邀请码 → 解锁；之后 /turns 不再被额度挡，也不扣次数
- *
- * 🔴 假定 server 跑在 fake provider（check-dev.sh 显式设）且 DEEPSEEK_BASE_URL 指向本机
- *    关闭端口 —— 本脚本不联网、不需要真 Key。
- * 用法：node scripts/e2e-auth-quota.mjs      退出码 0 = 通过
- */
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { sessionCookieFrom } from './lib/login.mjs';
@@ -53,7 +39,6 @@ let cookie = '';
 let userId = '';
 
 try {
-  // ── A. 注册必须先通过邮箱验证码 ──────────────────────────────────
   console.log('— A. 注册邮箱验证 —');
   const sent = await call('/auth/register/code', {
     method: 'POST',
@@ -103,7 +88,6 @@ try {
   if (reg.body.user.email_verified === true) ok('注册成功且 email_verified=true');
   else bad(`注册后仍显示未验证：${JSON.stringify(reg.body.user.email_verified)}`);
 
-  // 注册响应里也带 Set-Cookie；这里重新登录一次，顺手把登录链路也走一遍
   const login = await fetch(`${API}/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -134,7 +118,6 @@ try {
     bad(`模型白名单不对：${JSON.stringify(ai.body?.models)}`);
   }
 
-  // ── B. 已验证账号可以对话，并扣 1 次免费额度 ─────────────────────
   console.log('\n— B. 免费额度扣减 —');
   const firstTurn = await call(
     '/turns',
@@ -151,7 +134,6 @@ try {
   if (afterTurn.rows[0]?.free_turns_used === 1) ok('免费次数 0 → 1');
   else bad(`免费次数应变成 1，实为 ${JSON.stringify(afterTurn.rows[0])}`);
 
-  // ── C. 自带 Key：校验模型白名单与探测失败路径 ────────────────────
   console.log('\n— C. 自带 Key（不联网，验失败路径） —');
   const badModel = await call(
     '/account/ai/key',
@@ -187,7 +169,6 @@ try {
   if (aiAfterProbe.body?.key === null) ok('/account/ai：仍然没有 Key');
   else bad(`探测失败后 key 应为 null：${JSON.stringify(aiAfterProbe.body?.key)}`);
 
-  // ── D. 邀请码：错的拒绝，对的解锁 ────────────────────────────────
   console.log('\n— D. 邀请码解锁 —');
   const wrongInvite = await call(
     '/account/knowledge-access',
@@ -212,7 +193,6 @@ try {
   if (aiUnlocked.body?.invite_unlocked === true) ok('/account/ai：invite_unlocked=true');
   else bad(`/account/ai 里未解锁：${JSON.stringify(aiUnlocked.body?.invite_unlocked)}`);
 
-  // ── E. 受邀账号不受额度限制，也不继续扣次数 ──────────────────────
   console.log('\n— E. 解锁后发对话 —');
   const turn = await call('/turns', { method: 'POST', body: JSON.stringify({ message: '你好' }) }, cookie);
   if (turn.status === 200) ok('解邀请码后 /turns → 200');
@@ -224,7 +204,6 @@ try {
 } catch (e) {
   bad(e instanceof Error ? e.message : String(e));
 } finally {
-  // 收尾：注销账号（级联删会话 / Key），再删注册验证码留痕
   try {
     if (cookie) await call('/account', { method: 'DELETE' }, cookie);
     if (userId) await client.query('DELETE FROM "user" WHERE id = $1', [userId]);

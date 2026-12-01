@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-/**
- * 端到端 —— 训练计划子图与计划卡。
- *
- * 走 5173 代理发真请求，再用裸 SQL 验档案写回：
- *   1. 档案频率清空 → 问计划 → 先追问频率，不出检索卡 / 边界卡
- *   2. 同一会话回「三分化」→ 出 plan 卡；只列 3 个训练日、不铺满 7 天、AI 编排标记
- *   3. 档案里 training_frequency 已写回三分化
- *   4. 档案已有频率 → 再问计划直接出卡，不再追问
- *   5. 不规律 → 先问每周几天；回「每周 3 天」→ 出 3 个训练日
- *   6. 计划卡有源时引用非空；无源时显式标注，不假装有源
- *
- * 🔴 假定 server 跑在 fake provider（check-dev.sh 显式设）。本脚本不联网、不需要 key。
- * 用法：node scripts/e2e-dev016.mjs      退出码 0 = 通过
- */
 import pg from 'pg';
 
 const BASE = process.env.E2E_BASE_URL ?? 'http://localhost:5173';
@@ -120,7 +106,6 @@ const original = profileRes.body;
 const originalFrequency = original.training_frequency ?? null;
 
 try {
-  // 从「档案没填频率」开始
   const reset = await api('PUT', '/api/profile', profilePayload(original, null));
   if (reset.status === 200 && reset.body?.training_frequency === null) {
     ok('档案频率已清空（null）');
@@ -128,7 +113,6 @@ try {
     bad(`清空频率失败：HTTP ${reset.status} ${JSON.stringify(reset.body)}`);
   }
 
-  // ── A. 缺频率先追问 ──────────────────────────────────────────────
   console.log('\n— A. 缺频率先追问 —');
   const ask = await postTurn(ASK_PLAN);
   if (!ask) throw new Error('问计划请求失败');
@@ -146,7 +130,6 @@ try {
     bad(`误入 ${ask.card.kind} 卡`);
   }
 
-  // ── B. 回答频率 → 当轮出计划 ─────────────────────────────────────
   console.log('\n— B. 回答频率 → 当轮出计划 —');
   const planned = await postTurn('三分化', conversationId);
   if (!planned) throw new Error('回答频率后的计划请求失败');
@@ -164,7 +147,6 @@ try {
     else bad(`训练日应为 1,2,3，实为 ${train}`);
   }
 
-  // ── C. 频率写回档案 ──────────────────────────────────────────────
   console.log('\n— C. 频率写回档案 —');
   const after = await api('GET', '/api/profile');
   if (after.body?.training_frequency === '三分化') ok('GET /api/profile → 三分化');
@@ -177,7 +159,6 @@ try {
   if (row.rows[0]?.training_frequency === '三分化') ok('库里 user_profile.training_frequency = 三分化');
   else bad(`库里频率不对：${JSON.stringify(row.rows[0])}`);
 
-  // ── D. 已有频率直接出计划 ────────────────────────────────────────
   console.log('\n— D. 已有频率直接出计划 —');
   const direct = await postTurn(ASK_PLAN_AGAIN);
   if (!direct) throw new Error('已有频率的计划请求失败');
@@ -188,7 +169,6 @@ try {
     else bad(`应用档案频率，实为 ${direct.card.split}`);
   }
 
-  // ── E. 不规律先问天数 ────────────────────────────────────────────
   console.log('\n— E. 不规律先问天数 —');
   const irregular = await postTurn('我不规律，帮我排个训练计划');
   if (irregular?.card?.kind === 'chat' && irregular.card.reply.includes('每周能练几天')) {
@@ -213,7 +193,6 @@ try {
 } catch (e) {
   bad(e instanceof Error ? e.message : String(e));
 } finally {
-  // 收尾：恢复档案频率、删掉本轮会话
   const restore = await api('PUT', '/api/profile', profilePayload(original, originalFrequency));
   if (restore.status === 200) console.log(`  · 已恢复档案频率：${originalFrequency ?? 'null'}`);
   else console.error(`  \x1b[31m✗\x1b[0m 恢复档案频率失败：HTTP ${restore.status}`);

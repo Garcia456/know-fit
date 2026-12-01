@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-/**
- * 端到端：读接口 / 档案写入 / F7 提示去重
- *
- * 走 HTTP（vite 代理 → api），再用裸 SQL 断言落库：
- *   A. PUT /api/profile → GET 回读一致；体重写入 body_metric 当天一行
- *   B. POST /api/nudges/next → 同一断点第二次返回 null
- *   C. POST /api/nudges/:id/action → 动作留痕
- *
- * 自清理：档案、当天体重、测试 session 全部还原 —— 不破坏本机已有数据。
- *
- * 用法： node scripts/e2e-dev006.mjs      （先起 pnpm dev）
- * 退出码：0 = 通过；1 = 失败
- */
 import pg from 'pg';
 import { loginDemo } from './lib/login.mjs';
 
@@ -71,7 +58,6 @@ try {
 }
 
 try {
-  // 先留底，收尾时原样还原
   profileBefore = (
     await client.query(
       'SELECT height_cm, goal, training_started_on, updated_at FROM user_profile WHERE user_id = $1',
@@ -85,7 +71,6 @@ try {
     ])
   ).rows[0];
 
-  // A. 档案往返
   const input = {
     height_cm: 178,
     weight_kg: 72.5,
@@ -130,7 +115,6 @@ try {
     bad(`body_metric 当天行不对：${JSON.stringify(metric.rows)}`);
   }
 
-  // B. F7：造一条今天的待补全记录（排在其它记录之后）
   const inserted = await client.query(
     `INSERT INTO workout_session (user_id, date, split_label, status, missing_fields, notes)
      VALUES ($1, $2, 'e2e-dev006-背日', 'incomplete', ARRAY['reps'], NULL)
@@ -167,7 +151,6 @@ try {
     }
   }
 
-  // C. 数据页读接口：列表能查到、详情带 hook 与 20 键
   const list = await call(`/sessions?from=${date}&to=${date}`);
   if (list.status === 200 && list.body.sessions.some((s) => s.session_id === sessionId)) {
     ok('GET /api/sessions 能查到当天记录');
@@ -191,7 +174,6 @@ try {
 } catch (e) {
   bad(`请求异常：${e.message}`);
 } finally {
-  // 收尾：还原档案与当天体重，删测试 session（nudge 随外键级联）
   try {
     if (sessionId) await client.query('DELETE FROM workout_session WHERE id = $1', [sessionId]);
     if (profileBefore) {

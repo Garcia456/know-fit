@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-/**
- * dev-013 端到端：开放注册 / 限流 / 安全响应头。
- *
- * 单独起一个 NODE_ENV=production 的 API（端口 3101），用小额度把 429 逼出来；
- * 不碰 check-dev 起的 3000 进程，也不依赖它。
- *
- * 用法： node --env-file-if-exists=.env scripts/e2e-dev013.mjs
- * 退出码：0 = 通过；1 = 失败
- */
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -49,7 +40,6 @@ async function post(path, body, cookie, ip) {
     headers: {
       'content-type': 'application/json',
       ...(cookie ? { cookie } : {}),
-      // 生产模式 trustProxy 开启，换一个来源 IP 避开上面已经打满的登录桶
       ...(ip ? { 'x-forwarded-for': ip } : {}),
     },
     body: JSON.stringify(body),
@@ -58,12 +48,8 @@ async function post(path, body, cookie, ip) {
 
 async function waitForApi() {
   for (let i = 0; i < 40; i += 1) {
-    try {
-      const res = await fetch(`${BASE}/health`);
-      if (res.ok) return true;
-    } catch {
-      // 还没起来
-    }
+    const res = await fetch(`${BASE}/health`).catch(() => null);
+    if (res?.ok) return true;
     await sleep(500);
   }
   return false;
@@ -79,12 +65,9 @@ const child = spawn(
       PORT: String(PORT),
       NODE_ENV: 'production',
       COOKIE_SECURE: '0',
-      // 小额度：几发就能撞到 429
       RATE_LIMIT_LOGIN_PER_15MIN: '3',
       RATE_LIMIT_REGISTER_PER_HOUR: '4',
-      // 三次注册各要一次验证码；给足发码桶，别让 429 来自错误的路径
       RATE_LIMIT_REGISTER_CODE_PER_HOUR: '10',
-      // 验证码从 outbox 读：生产模式下也强制 fake 投递，保证脚本自洽
       MAIL_PROVIDER: 'fake',
       MAIL_OUTBOX_DIR: OUTBOX_DIR,
       TURN_QUOTA_PER_HOUR: '1',
@@ -106,7 +89,6 @@ try {
     bad(`API 没起来（端口 ${PORT} 被占用？）`);
     process.exitCode = 1;
   } else {
-    // 1. 安全头
     const health = await fetch(`${BASE}/health`);
     const checks = {
       'x-content-type-options': 'nosniff',
@@ -119,7 +101,6 @@ try {
       else bad(`安全头 ${name} 缺失或不对（拿到「${value}」）`);
     }
 
-    // 2. 开放注册：不带邀请码，但要先完成邮箱验证码
     const [first, second, third] = EMAILS;
     const created = await registerWithCode(
       BASE,
@@ -142,7 +123,6 @@ try {
     if (duplicate.status === 409) ok('重复邮箱 → 409');
     else bad(`重复邮箱应 409，实际 ${duplicate.status}`);
 
-    // 3. 注册限流（已用 2 次；补 2 次后第 5 次该拦）
     const secondRes = await registerWithCode(
       BASE,
       { email: second, password: PASSWORD, nickname: 'dev013' },
@@ -179,7 +159,6 @@ try {
       bad(`注册超限应 429，实际 ${registerLimited.status}`);
     }
 
-    // 4. 登录限流（3 次错密码后第 4 次该拦）
     for (let i = 0; i < 3; i += 1) {
       const res = await post('/auth/login', { email: first, password: 'wrong-password' });
       if (res.status !== 401) bad(`第 ${i + 1} 次错密码应 401，实际 ${res.status}`);
@@ -191,7 +170,6 @@ try {
       bad(`登录超限应 429，实际 ${loginLimited.status}`);
     }
 
-    // 5. 用户配额：登录 demo 后连发两次空 body（第一次 400 也计数，第二次 429）
     const login = await post(
       '/auth/login',
       { email: 'demo@knowfit.local', password: demoPassword() },
@@ -218,7 +196,6 @@ try {
 } finally {
   child.kill();
 
-  // 清掉本次注册的测试账号（级联删会话）
   if (!failed) {
     const url = process.env.DATABASE_URL ?? 'postgres://knowfit:knowfit@localhost:5432/knowfit';
     db = new pg.Client({ connectionString: url, connectionTimeoutMillis: 3000 });
@@ -229,7 +206,6 @@ try {
         `dev013-%${STAMP}@example.com`,
       ]);
     } catch {
-      // 清理失败不影响结论，只提示
       console.error(`  ⚠️ 测试账号 ${EMAILS.join(', ')} 没清掉，可手动删除`);
     } finally {
       await db?.end().catch(() => {});

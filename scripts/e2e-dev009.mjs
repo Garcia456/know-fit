@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-/**
- * 端到端 —— 身份 / 知识问答 / 空抽取 / 会话记录。
- *
- * 走 5173 代理发真请求，再用裸 SQL 验落库：
- *   1. 「hi」→ chat 卡自称健身助手，不新增 workout_session
- *   2. 「练胸有什么推荐动作」→ knowledge 卡，不新增 workout_session
- *   3. 真训练 → workout 卡，workout_session +1
- *   4. 「今天练了背」→ 引导补一句动作，不落库
- *   5. 会话创建 / 列表 / 详情 / 恢复（助手轮带 reply_json）
- *   6. 重命名 1–40 字；非法标题 400
- *   7. 删除会话与消息；训练记录条数不变
- *   8. 跨用户隔离：别人登录后看不到本会话，猜 id 详情 404
- *
- * 🔴 假定 server 跑在 fake provider（check-dev.sh 显式设）。本脚本不联网、不需要 key。
- * 用法：node scripts/e2e-dev009.mjs      退出码 0 = 通过
- */
 import pg from 'pg';
 import { sessionCookieFrom } from './lib/login.mjs';
 import { registerWithCode } from './lib/register.mjs';
@@ -41,7 +25,6 @@ console.log('\n=== 对话 / 知识问答 / 会话记录 端到端 ===\n');
 const createdConversations = [];
 const createdSessions = [];
 
-/** 数据接口都要会话：用 demo 账号登录，fixture 也挂在这个账号下。 */
 let cookie = '';
 async function loginDemo() {
   const email = process.env.E2E_EMAIL ?? 'demo@knowfit.local';
@@ -105,7 +88,6 @@ const countMessages = async (conversationId) =>
 try {
   const before = await countSessions();
 
-  // ── 1. 身份 ──────────────────────────────────────────────────────
   console.log('\n— A. 身份与寒暄 —');
   const hi = await postTurn(HI);
   if (!hi) throw new Error('hi 请求失败');
@@ -124,7 +106,6 @@ try {
   if ((await countSessions()) === before) ok('「hi」没有新增 workout_session');
   else bad('「hi」落了一条训练记录');
 
-  // ── 2. 知识问答 ───────────────────────────────────────────────────
   console.log('\n— B. 知识问答 —');
   const kb = await postTurn(KNOWLEDGE, hiConversation);
   if (!kb) throw new Error('知识问答请求失败');
@@ -150,7 +131,6 @@ try {
   if ((await countSessions()) === before) ok('知识问答没有新增 workout_session');
   else bad('知识问题被落成了训练记录');
 
-  // ── 3. 真训练 ─────────────────────────────────────────────────────
   console.log('\n— C. 训练记录 —');
   const rec = await postTurn(RECORD, hiConversation);
   if (!rec) throw new Error('训练请求失败');
@@ -163,7 +143,6 @@ try {
   if ((await countSessions()) === before + 1) ok('workout_session +1');
   else bad(`workout_session 应为 ${before + 1}，实为 ${await countSessions()}`);
 
-  // ── 4. 空抽取 ─────────────────────────────────────────────────────
   console.log('\n— D. 空抽取 —');
   const empty = await postTurn(EMPTY);
   if (empty) {
@@ -177,7 +156,6 @@ try {
   if ((await countSessions()) === before + 1) ok('空抽取没有新增 workout_session');
   else bad('空抽取落了库');
 
-  // ── 5. 会话列表 / 详情 ────────────────────────────────────────────
   console.log('\n— E. 会话列表与恢复 —');
   const list = await api('GET', '/api/conversations');
   if (list.status === 200 && Array.isArray(list.body?.conversations)) {
@@ -205,7 +183,6 @@ try {
     bad(`GET /api/conversations/:id → HTTP ${detail.status}`);
   }
 
-  // ── 5.5 跨用户隔离 ────────────────────────────────────────────────
   console.log('\n— E2. 跨用户隔离 —');
   const otherEmail = `e2e-dev009-other-${Date.now()}@knowfit.local`;
   const reg = await registerWithCode(`${BASE}/api`, {
@@ -238,7 +215,6 @@ try {
     bad(`注册隔离测试账号失败：HTTP ${reg.status}`);
   }
 
-  // ── 6. 重命名 ─────────────────────────────────────────────────────
   console.log('\n— F. 重命名 —');
   const renamed = `${MARK}改名后`;
   const patch = await api('PATCH', `/api/conversations/${hiConversation}`, { title: `  ${renamed}  ` });
@@ -260,7 +236,6 @@ try {
     else bad(`${label} 应 400，实为 ${res.status}`);
   }
 
-  // ── 7. 删除 ───────────────────────────────────────────────────────
   console.log('\n— G. 删除 —');
   const beforeDelete = await countSessions();
   const del = await api('DELETE', `/api/conversations/${hiConversation}`);
@@ -284,14 +259,12 @@ try {
   if (sessions.rowCount === createdSessions.length) ok('训练记录仍在（只删了聊天记录）');
   else bad('训练记录被连带删掉了');
 
-  // 剩下的空抽取会话清掉
   if (empty?.conversation_id) {
     await api('DELETE', `/api/conversations/${empty.conversation_id}`);
   }
 } catch (e) {
   bad(`执行异常：${e.message}`);
 } finally {
-  // 收尾：删本次会话与训练记录
   if (createdConversations.length > 0) {
     await client.query('DELETE FROM conversation WHERE id = ANY($1::uuid[])', [
       createdConversations,
@@ -300,7 +273,6 @@ try {
   if (createdSessions.length > 0) {
     await client.query('DELETE FROM workout_session WHERE id = ANY($1::uuid[])', [createdSessions]);
   }
-  // 隔离测试账号没删干净就兜底
   await client.query('DELETE FROM "user" WHERE email LIKE $1', ['e2e-dev009-other-%']).catch(() => {});
   await client
     .query('DELETE FROM registration_verification WHERE email LIKE $1', ['e2e-dev009-other-%'])

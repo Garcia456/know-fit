@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-/**
- * 端到端：读聚合 / 范围统计 / 历史 / 评估缺失 / 窄修正
- *
- * 走 HTTP（vite 代理 → api），再用裸 SQL 断言落库与收尾：
- *   A. GET /api/metrics/weekly → 4 周、本周含测试记录、对外无全文键
- *   B. GET /api/metrics/weight → 多点折线、最新值与差值
- *   B2. GET /api/stats → 范围逐日容量 / 肌群量 / 体重；拒绝非法范围
- *   C. GET /api/history → 记录级字段（动作数 / 组数 / 容量 / 状态 / 动作名）
- *   D. POST /api/assessments → 空记录返回 insufficient 与 missing
- *   E. POST /api/turns → 「刚才…不是…」走确定性修正，只改重量并重算容量
- *
- * 自清理：测试 session（级联动作与组）、体重行、修正轮次全部删除 / 还原。
- *
- * 用法： node scripts/e2e-dev007.mjs      （先起 pnpm dev）
- * 退出码：0 = 通过；1 = 失败
- */
 import pg from 'pg';
 import { loginDemo } from './lib/login.mjs';
 
@@ -97,7 +81,6 @@ try {
 }
 
 async function insertExercise(sessionId, rawName, sets) {
-  // exercise_id 必须给，否则肌群量恒为 0（由 seed 里的 id 决定，不靠 raw_name 反查）
   const entry = await client.query(
     `INSERT INTO exercise_entry (session_id, "order", raw_name, exercise_id, name_confidence)
      VALUES ($1, 0, $2, 'bench_press', 'high') RETURNING id`,
@@ -116,7 +99,6 @@ async function insertExercise(sessionId, rawName, sets) {
 console.log('\n=== 读聚合 / 范围统计 / 历史 / 评估缺失 / 窄修正 端到端 ===\n');
 
 try {
-  // 留底，收尾时原样还原
   metricTodayBefore = (
     await client.query('SELECT weight_kg, body_fat_pct FROM body_metric WHERE user_id = $1 AND date = $2', [
       USER,
@@ -130,7 +112,6 @@ try {
     ])
   ).rows[0];
 
-  // 测试记录 1：今天的完整训练（2 组 70kg × 8 → 1,120 kg）
   sessionToday = (
     await client.query(
       `INSERT INTO workout_session (user_id, date, split_label, status, missing_fields)
@@ -143,7 +124,6 @@ try {
     { weight: 70, reps: 8 },
   ]);
 
-  // 测试记录 2：空记录（无正式组、无 split）→ 评估应报数据不足
   sessionEmpty = (
     await client.query(
       `INSERT INTO workout_session (user_id, date, split_label, status, missing_fields, created_at)
@@ -153,7 +133,6 @@ try {
     )
   ).rows[0].id;
 
-  // 测试记录 3：日期放在最未来，保证窄修正只可能命中它
   sessionCorrection = (
     await client.query(
       `INSERT INTO workout_session (user_id, date, split_label, status, missing_fields)
@@ -166,7 +145,6 @@ try {
     { weight: 70, reps: 8 },
   ]);
 
-  // 体重两点：今天 80、10 天前 81
   await client.query(
     `INSERT INTO body_metric (user_id, date, weight_kg) VALUES ($1, $2, 81)
      ON CONFLICT (user_id, date) DO UPDATE SET weight_kg = 81`,
@@ -178,7 +156,6 @@ try {
     [USER, today],
   );
 
-  // A. 周容量
   const weekly = await call('/metrics/weekly?weeks=4');
   const lastWeek = weekly.body?.weeks?.at(-1);
   if (
@@ -196,7 +173,6 @@ try {
   if (!weeklyLeak) ok('周容量响应无全文键（R-C 字段名检查）');
   else bad(`周容量响应泄漏字段：${weeklyLeak}`);
 
-  // B. 体重历史
   const weight = await call('/metrics/weight?weeks=8');
   const points = weight.body?.points ?? [];
   const latest = weight.body?.latest;
@@ -218,7 +194,6 @@ try {
   if (!weightLeak) ok('体重响应无全文键');
   else bad(`体重响应泄漏字段：${weightLeak}`);
 
-  // B2. 范围统计（统计页）
   const stats = await call(`/stats?from=${oldDate}&to=${today}`);
   const statsToday = stats.body?.days?.find((d) => d.date === today);
   const statsWeightLast = stats.body?.weight_points?.at(-1);
@@ -273,7 +248,6 @@ try {
     );
   }
 
-  // C. 记录级历史
   const history = await call('/history?limit=20');
   const mine = history.body?.items?.find((i) => i.session_id === sessionToday);
   const empty = history.body?.items?.find((i) => i.session_id === sessionEmpty);
@@ -294,7 +268,6 @@ try {
   if (!historyLeak) ok('历史响应无全文键');
   else bad(`历史响应泄漏字段：${historyLeak}`);
 
-  // D. 评估：空记录 → 数据不足，说清缺什么
   const assessment = await call('/assessments', {
     method: 'POST',
     body: JSON.stringify({ related_record_id: sessionEmpty, trigger: 'explicit' }),
@@ -314,7 +287,6 @@ try {
   if (!assessmentLeak) ok('评估响应无全文键');
   else bad(`评估响应泄漏字段：${assessmentLeak}`);
 
-  // E. 窄修正：只改最近一条（2099）的重量 70 → 75
   const turn = await call('/turns', {
     method: 'POST',
     body: JSON.stringify({ message: '刚才 75kg 不是 70' }),
@@ -348,7 +320,6 @@ try {
     bad(`修正未落库：${JSON.stringify(stored.rows)}`);
   }
 
-  // 零命中时不猜、不动数据
   const noMatch = await call('/turns', {
     method: 'POST',
     body: JSON.stringify({ message: '刚才 95kg 不是 99' }),
