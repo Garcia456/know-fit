@@ -28,6 +28,8 @@ export function AppRoutes() {
       <Route path="/stats/hard-sets" element={<HardSetsPage />} />
       <Route path="/data" element={<DataPage />} />
       <Route path="/profile" element={<ProfilePage />} />
+      {/* 其它路径（含从二级页返回二级页）不渲染任何一页，免得上一层内容留在屏幕上 */}
+      <Route path="*" element={null} />
     </Routes>
   );
 }
@@ -51,19 +53,25 @@ export function AppShell() {
     setActiveConversationId(id);
   }, []);
 
+  /** 回到会话页属于顶层互换，不新增历史；本来就在会话页时什么都不做 */
+  function goChat() {
+    if (chatActive) return;
+    navigate('/', { replace: true });
+  }
+
   function newConversation() {
     setDrawerOpen(false);
     writeConversationId(null);
     setActiveConversationId(null);
     setResetToken((n) => n + 1);
-    navigate('/');
+    goChat();
   }
 
   function selectConversation(id: string) {
     setDrawerOpen(false);
     writeConversationId(id);
     setActiveConversationId(id);
-    navigate('/');
+    goChat();
   }
 
   function conversationDeleted(id: string) {
@@ -71,7 +79,7 @@ export function AppShell() {
     writeConversationId(null);
     setActiveConversationId(null);
     setResetToken((n) => n + 1);
-    navigate('/');
+    goChat();
   }
 
   return (

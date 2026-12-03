@@ -100,7 +100,8 @@ export function PageSwipe({ children }: { children: ReactNode }) {
         vx: swipeVelocity(g.samples, performance.now()),
       });
       const target = step === 0 ? undefined : PAGE_ORDER[index + step];
-      if (target) navigate(target);
+      // 左右滑与点 tab 是同一种「顶层互换」：replace 不堆历史（ADR-073 D1）
+      if (target) navigate(target, { replace: true });
     }
 
     host.addEventListener('touchstart', onStart, { passive: true });

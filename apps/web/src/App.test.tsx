@@ -1,9 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HistoryItem, TurnResponse } from './api/types';
 import { AppShell } from './App';
-import { startOfWeekKey } from './lib/calendar';
 
 /**
  * React 组件测试。
@@ -165,20 +164,34 @@ function stubApi(sessions: unknown[] = []) {
   return fetchMock;
 }
 
+/**
+ * 外壳测试跟着一个探针组件走，拿到当前 location。
+ *
+ * 这里不用 MemoryRouter 自己的历史栈来断言「加没加条目」—— React Router 8 的
+ * `unstable_HistoryRouter` 和声明式 `Link` / `useNavigate` 各拿了一份模块实例（exports map 的
+ * 开发 / 生产双入口），混用会脱离 Router 上下文。返回键本身的栈深判断由
+ * `lib/navigation.test.tsx` 与浏览器实测覆盖。
+ */
 function renderShell(path = '/', sessions: unknown[] = []) {
   const fetchMock = stubApi(sessions);
+  const api = {} as { location: ReturnType<typeof useLocation> };
+  function Probe() {
+    api.location = useLocation();
+    return null;
+  }
   render(
     <MemoryRouter initialEntries={[path]}>
+      <Probe />
       <AppShell />
     </MemoryRouter>,
   );
-  return fetchMock;
+  return { fetchMock, ...api };
 }
 
 describe('进入页面', () => {
   it('总是开新会话：不恢复上次留下的会话 id', () => {
     localStorage.setItem('know-fit:conversation-id', 'c-old');
-    const fetchMock = renderShell('/');
+    const { fetchMock } = renderShell('/');
 
     expect(localStorage.getItem('know-fit:conversation-id')).toBeNull();
     expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/conversations/c-old')).toBe(
@@ -239,11 +252,10 @@ describe('顶部导航', () => {
     expect(await screen.findByRole('heading', { name: '有效组数' })).toBeDefined();
     expect(screen.queryByRole('navigation', { name: '主导航' })).toBeNull();
 
-    const back = screen.getByRole('link', { name: '返回统计' });
+    const back = screen.getByRole('button', { name: '返回统计' });
     expect(back.className).toContain('icon-btn');
-    expect(back.getAttribute('href')).toBe(
-      `/stats?from=${startOfWeekKey(today)}&to=${todayKey}`,
-    );
+    // 具体走「退一格」还是「替换成上级」由 lib/navigation.test.ts 覆盖：
+    // 内存路由不往 window.history 写 idx，组件测试里读不到真实栈深。
   });
 
   it('四页左右滑切换；纵向滑不切页', async () => {    renderShell('/');
@@ -376,7 +388,7 @@ describe('对话历史抽屉', () => {
 
 describe('创建新会话', () => {
   it('清空当前对话视图与草稿，不触碰服务端', async () => {
-    const fetchMock = renderShell('/');
+    const { fetchMock } = renderShell('/');
     const input = screen.getByLabelText('训练、饮食或提问') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '今天休息' } });
     fireEvent.click(screen.getByRole('button', { name: '发送' }));

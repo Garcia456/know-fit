@@ -85,7 +85,8 @@ export function TopNav({ onOpenHistory, onNewConversation }: Props) {
           />
         ) : null}
         {TABS.map((tab) => (
-          <NavLink key={tab.to} to={tab.to} end={tab.end} className="tab">
+          // 顶层页面互换只替换当前历史条目：四个 tab 共享一格，返回键才退得出去（ADR-073 D1）
+          <NavLink key={tab.to} to={tab.to} end={tab.end} replace className="tab">
             {tab.label}
           </NavLink>
         ))}
