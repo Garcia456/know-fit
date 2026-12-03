@@ -169,8 +169,8 @@ function stubApi(sessions: unknown[] = []) {
  *
  * 这里不用 MemoryRouter 自己的历史栈来断言「加没加条目」—— React Router 8 的
  * `unstable_HistoryRouter` 和声明式 `Link` / `useNavigate` 各拿了一份模块实例（exports map 的
- * 开发 / 生产双入口），混用会脱离 Router 上下文。返回键本身的栈深判断由
- * `lib/navigation.test.tsx` 与浏览器实测覆盖。
+ * 开发 / 生产双入口），混用会脱离 Router 上下文。返回键本身由
+ * `lib/backLayer.test.ts`（真实 window.history）与 `lib/navigation.test.tsx` 覆盖。
  */
 function renderShell(path = '/', sessions: unknown[] = []) {
   const fetchMock = stubApi(sessions);

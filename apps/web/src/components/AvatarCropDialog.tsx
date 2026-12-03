@@ -8,6 +8,7 @@ import {
 } from 'react';
 import type { AvatarImage } from '../lib/avatar';
 import { cropAvatar } from '../lib/avatar';
+import { useBackLayer } from '../lib/backLayer';
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
@@ -60,6 +61,9 @@ export function AvatarCropDialog({ source, onCancel, onConfirm }: Props) {
       y: Math.min(maxY, Math.max(-maxY, prev.y)),
     }));
   }, [maxX, maxY]);
+
+  // 手机上按返回先取消裁切（ADR-073 D3）
+  useBackLayer(true, onCancel);
 
   useEffect(() => {
     confirmRef.current?.focus();

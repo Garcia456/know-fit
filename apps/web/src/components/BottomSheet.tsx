@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import { lockAppRoot, trapTab } from '../lib/dialogFocus';
+import { useBackLayer } from '../lib/backLayer';
 import { duration, spring } from '../lib/motion';
 import { CloseIcon } from './Icons';
 
@@ -27,6 +28,9 @@ export function BottomSheet({ open, title, onClose, children }: Props) {
     onCloseRef.current = onClose;
     openRef.current = open;
   });
+
+  // 手机上按返回先关底部滚轮（ADR-073 D3）
+  useBackLayer(open, () => onCloseRef.current());
 
   useEffect(() => {
     if (!open) return;

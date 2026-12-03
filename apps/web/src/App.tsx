@@ -5,6 +5,7 @@ import { AuthGate } from './auth/AuthGate';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { OnboardingFlow } from './components/OnboardingFlow';
+import { useBackLayer } from './lib/backLayer';
 import { writeConversationId } from './lib/conversation';
 import { hasOnboardingPending, markOnboardingPending } from './lib/onboarding';
 import { isSubpage } from './lib/swipe';
@@ -52,6 +53,9 @@ export function AppShell() {
   const onConversationChange = useCallback((id: string | null) => {
     setActiveConversationId(id);
   }, []);
+
+  // 抽屉占一层历史：手机上按返回先关抽屉，不会把页面一起带走（ADR-073 D3）
+  useBackLayer(drawerOpen, () => setDrawerOpen(false));
 
   /** 回到会话页属于顶层互换，不新增历史；本来就在会话页时什么都不做 */
   function goChat() {

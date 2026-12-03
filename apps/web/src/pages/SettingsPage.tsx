@@ -24,6 +24,7 @@ import { ArrowLeftIcon, InfoIcon, WarnIcon } from '../components/Icons';
 import { Reveal } from '../components/Reveal';
 import { SelectField } from '../components/SelectField';
 import { loadAvatarImage, type AvatarImage } from '../lib/avatar';
+import { useBackLayer } from '../lib/backLayer';
 import { duration, spring } from '../lib/motion';
 import { useGoUp } from '../lib/navigation';
 
@@ -112,6 +113,11 @@ function SettingsForm({ user }: { user: Account }) {
     setSaved(false);
     setSaveError(null);
   }
+
+  // 行内展开的三种确认/预览也接管返回键：手机上按返回先收起，不带走页面（ADR-073 D3）
+  useBackLayer(avatarPreview, () => setAvatarPreview(false));
+  useBackLayer(confirmClear, () => setConfirmClear(false));
+  useBackLayer(confirmDelete, () => setConfirmDelete(false));
 
   // 预览层打开时锁住背景滚动，Esc 可关
   useEffect(() => {

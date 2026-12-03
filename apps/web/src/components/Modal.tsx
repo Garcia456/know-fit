@@ -2,6 +2,7 @@ import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { focusables, lockAppRoot, trapTab } from '../lib/dialogFocus';
+import { useBackLayer } from '../lib/backLayer';
 import { duration, spring } from '../lib/motion';
 
 interface Props {
@@ -35,6 +36,9 @@ export function Modal({ open, title, onClose, children, returnFocus, busy = fals
     returnFocusProp.current = returnFocus;
     openRef.current = open;
   });
+
+  // 手机上按返回先关弹窗，而不是把页面一起带走（ADR-073 D3）
+  useBackLayer(open, () => onCloseRef.current());
 
   useEffect(() => {
     if (!open) return;
