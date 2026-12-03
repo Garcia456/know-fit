@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { AnimatePresence, m, useReducedMotion } from 'motion/react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import {
   clearTrainingRecords,
   deleteAccountAiKey,
@@ -25,6 +25,7 @@ import { Reveal } from '../components/Reveal';
 import { SelectField } from '../components/SelectField';
 import { loadAvatarImage, type AvatarImage } from '../lib/avatar';
 import { duration, spring } from '../lib/motion';
+import { useGoUp } from '../lib/navigation';
 
 const GENDER_OPTIONS = [
   { value: '男', label: '男' },
@@ -299,13 +300,15 @@ function SettingsForm({ user }: { user: Account }) {
   }
 
   const hasKey = ai?.key != null;
+  // 层级向上：从「我的」进来就退一格，深链进入才 replace 回档案页（ADR-073 D2）
+  const goUp = useGoUp('/profile');
 
   return (
     <div className="settings-page">
       <header className="settings-hd">
-        <Link to="/profile" className="icon-btn" aria-label="返回我的">
+        <button type="button" className="icon-btn" aria-label="返回我的" onClick={goUp}>
           <ArrowLeftIcon />
-        </Link>
+        </button>
         <h1>设置</h1>
         <span className="settings-hd__spacer" aria-hidden="true" />
       </header>

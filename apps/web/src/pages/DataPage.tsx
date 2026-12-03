@@ -270,7 +270,7 @@ export function DataPage() {
             <br />
             跟它说「今天练了背，高位下拉 60kg×10 四组」就行，记不全也没关系。
           </p>
-          <Link className="btn" to="/">
+          <Link className="btn" to="/" replace>
             去记录
           </Link>
         </div>

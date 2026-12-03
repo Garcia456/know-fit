@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { getStats } from '../api/client';
 import type { ExerciseHardSet, MuscleGroupHardSet, StatsRange } from '../api/types';
 import { AnimatedNumber } from '../components/AnimatedNumber';
@@ -15,6 +15,7 @@ import { Reveal } from '../components/Reveal';
 import { Segmented } from '../components/Segmented';
 import { startOfWeekKey, parseDateKey, toDateKey } from '../lib/calendar';
 import { formatDeltaPct, formatMonthDay, formatNumber } from '../lib/format';
+import { useGoUp } from '../lib/navigation';
 
 const MAX_SPAN_DAYS = 366;
 /** 与 DateField 的默认最早年份保持一致，自动调整时不把日期推到滚轮范围外 */
@@ -172,13 +173,15 @@ export function HardSetsPage() {
   }
 
   const backHref = `/stats?from=${range.from}&to=${range.to}`;
+  // 层级向上：从统计页进来就退一格，深链进来才 replace 到带区间的统计页（ADR-073 D2）
+  const goUp = useGoUp(backHref);
 
   return (
     <div className="hard-sets-shell">
       <header className="hard-sets-hd">
-        <Link className="icon-btn" to={backHref} aria-label="返回统计">
+        <button type="button" className="icon-btn" aria-label="返回统计" onClick={goUp}>
           <ArrowLeftIcon />
-        </Link>
+        </button>
         <h1>有效组数</h1>
         <span className="hard-sets-hd__spacer" aria-hidden="true" />
       </header>
