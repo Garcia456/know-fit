@@ -8,7 +8,7 @@ import {
   SetDropSchema,
   SetTagSchema,
 } from './extraction.js';
-import { VolumeHookSchema } from './metrics.js';
+import { VerdictSchema } from './metrics.js';
 
 /**
  * 对外契约：一轮对话的回应（`POST /api/turns`）。
@@ -61,7 +61,7 @@ export const WorkoutCardSchema = z.object({
   working_sets: z.number().int(),
   note: z.string().nullable(),
   /** 数据钩子 —— 记录完成后带的判定（已算好的数）。算不出基线时也出现，只是不带数字 */
-  hook: VolumeHookSchema.nullable(),
+  hook: VerdictSchema.nullable(),
 });
 
 /** 记录后补昨天的提示 —— 只带日期 / 枚举，文案由展示层模板拼。 */

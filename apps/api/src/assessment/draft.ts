@@ -1,4 +1,4 @@
-import type { VolumeHook } from '../contracts/metrics.js';
+import type { Verdict } from '../contracts/metrics.js';
 import type { LlmClient } from '../llm/client.js';
 import {
   DraftSchema,
@@ -20,7 +20,7 @@ import type { AssessmentCandidate } from './types.js';
 
 const REPAIR_HINT: Record<DraftProblem, string> = {
   claim_count: 'claims 总数必须 2–4 条。',
-  no_personal: '必须至少有 1 条 basis=personal_data 的 claim，只复述判定里的数字。',
+  no_personal: '必须至少有 1 条 basis=personal_data 的 claim，只复述判定 / 信号里的数字。',
   source_count: 'basis=source 的 claim 必须正好 1–2 条。',
   bad_source_index: 'source_index 必须是候选编号（0 到候选数减一）。',
   personal_has_source: 'basis=personal_data 的 claim 不要带 source_index。',
@@ -35,7 +35,7 @@ export interface DraftOutcome {
 
 export async function draftAdvice(
   llm: LlmClient,
-  verdict: VolumeHook,
+  verdict: Verdict,
   candidates: AssessmentCandidate[],
 ): Promise<DraftOutcome> {
   const { picked, keep } = dedupeBySource(candidates);

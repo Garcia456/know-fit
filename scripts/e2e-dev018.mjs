@@ -116,7 +116,7 @@ try {
     else bad(`天数不对：${reply}`);
     if (reply.includes('5280kg')) ok('总容量 5280kg');
     else bad(`容量不对：${reply}`);
-    if (reply.includes('12 个正式组')) ok('12 个正式组');
+    if (reply.includes('12 个有效组')) ok('12 个有效组');
     else bad(`正式组数不对：${reply}`);
     if (!reply.includes('没听清')) ok('没有回「没听清是哪天」');
     else bad(`仍落进日期没听清：${reply}`);

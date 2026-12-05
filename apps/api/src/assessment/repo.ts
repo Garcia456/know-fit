@@ -1,5 +1,5 @@
 import type { AdviceClaim } from '../contracts/assessment.js';
-import type { VolumeHook } from '../contracts/metrics.js';
+import type { Verdict } from '../contracts/metrics.js';
 import type {
   AssessmentCandidate,
   PipelineMeta,
@@ -48,7 +48,7 @@ export interface PersistAssessmentInput {
   user_id: string;
   trigger: 'explicit' | 'hook';
   related_record_id: string | null;
-  verdict: VolumeHook;
+  verdict: Verdict;
   advice_text: string;
   advice_claims: AdviceClaim[];
   has_source: boolean;

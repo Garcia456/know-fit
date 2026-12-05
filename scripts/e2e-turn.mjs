@@ -93,17 +93,22 @@ if (first?.card?.kind === 'workout') {
   const h = first.card.hook;
   if (!h) {
     bad('卡片没带数据钩子 —— 记录完成后必须带');
+  } else if (h.version !== 2) {
+    bad(`钩子应为 v2 多信号判定，实为 version=${h.version}`);
   } else {
-    if (h.metric === 'volume' && h.current === 2500) {
-      ok(`钩子带的是算好的容量：2500kg（两组 40kg×10 热身已滤掉）`);
+    const tonnage = (h.signals ?? []).find((s) => s.metric === 'tonnage');
+    const hard = (h.signals ?? []).find((s) => s.metric === 'hard_sets');
+    if (tonnage?.current === 2500 && tonnage?.baseline === null && tonnage?.delta_pct === null) {
+      ok('钩子的吨位信号是 2500kg（两组 40kg×10 热身已滤掉），无历史不带基线');
     } else {
-      bad(`钩子容量应为 2500，实为 ${h.current}（metric ${h.metric}）`);
+      bad(`吨位信号应为 2500 / null / null，实为 ${JSON.stringify(tonnage)}`);
     }
-    if (h.baseline === null && h.delta_pct === null) {
-      ok('无历史：钩子照样出现，只是不带基线数字');
-    } else {
-      bad(`无历史时基线应为 null，实为 baseline=${h.baseline} delta=${h.delta_pct}`);
-    }
+    if (hard?.current === 5) ok('钩子的有效组信号是 5 组');
+    else bad(`有效组信号应为 5，实为 ${hard?.current}`);
+    if (h.coverage?.warmup_sets === 2) ok('钩子标注了 2 组热身');
+    else bad(`热身组应为 2，实为 ${h.coverage?.warmup_sets}`);
+    if (h.signals[h.headline_signal]?.metric !== 'tonnage') ok('headline 不是吨位');
+    else bad('headline 不应是吨位');
   }
 } else if (first) {
   bad(`WARMUP_MSG 的卡片应为 workout，实为 ${JSON.stringify(first.card?.kind)}`);
@@ -131,13 +136,21 @@ if (secondId) created.push(secondId);
 
 if (second?.card?.kind === 'workout') {
   const h = second.card.hook;
-  if (h?.current === 2000 && h?.baseline === 2500 && h?.delta_pct === -20) {
-    ok(`环比：2000 对上一次 2500 → ${h.delta_pct}%（${h.baseline_kind}）`);
+  if (h?.version === 2) {
+    const tonnage = (h.signals ?? []).find((s) => s.metric === 'tonnage');
+    const hard = (h.signals ?? []).find((s) => s.metric === 'hard_sets');
+    if (tonnage?.current === 2000 && tonnage?.baseline === 2500 && tonnage?.delta_pct === -20) {
+      ok(`吨位信号：2000 对上一次 2500 → ${tonnage.delta_pct}%（${tonnage.baseline_kind}）`);
+    } else {
+      bad(`吨位信号应为 2000 / 2500 / −20，实为 ${JSON.stringify(tonnage)}`);
+    }
+    if (hard?.current === 5 && hard?.baseline === 5) ok('有效组信号：5 对 5');
+    else bad(`有效组信号应为 5 / 5，实为 ${hard?.current} / ${hard?.baseline}`);
+    if (h.scope?.split_label === MARK_SPLIT) ok(`基线口径落在同一个 split（${MARK_SPLIT}）`);
+    else bad(`钩子的 split 应为 ${MARK_SPLIT}，实为 ${JSON.stringify(h?.scope?.split_label)}`);
   } else {
-    bad(`环比应为 2000 / 2500 / −20，实为 ${h?.current} / ${h?.baseline} / ${h?.delta_pct}`);
+    bad(`第二个钩子应为 v2，实为 version=${h?.version}`);
   }
-  if (h?.scope?.split_label === MARK_SPLIT) ok(`基线口径落在同一个 split（${MARK_SPLIT}）`);
-  else bad(`钩子的 split 应为 ${MARK_SPLIT}，实为 ${JSON.stringify(h?.scope?.split_label)}`);
 } else if (second) {
   bad(`NEXT_MSG 的卡片应为 workout，实为 ${JSON.stringify(second.card?.kind)}`);
 }

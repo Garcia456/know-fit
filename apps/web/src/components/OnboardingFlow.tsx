@@ -223,6 +223,8 @@ export function OnboardingFlow({ user, onUserChange, onComplete }: Props) {
         overrides.frequency === undefined
           ? (profile?.training_frequency ?? null)
           : overrides.frequency,
+      // 引导流程不设置 RPE 偏好；沿用档案原值
+      default_rpe: profile?.default_rpe ?? null,
       training_years: overrides.years === undefined ? trainingYears : overrides.years,
       training_months: overrides.months === undefined ? trainingMonths : overrides.months,
     };

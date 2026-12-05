@@ -1,4 +1,4 @@
-import type { VolumeHook } from '../contracts/metrics.js';
+import type { Verdict } from '../contracts/metrics.js';
 import type { LlmClient } from '../llm/client.js';
 import {
   GateBatchSchema,
@@ -25,7 +25,7 @@ export interface ClaimVerdict {
 
 export async function verifyClaims(
   llm: LlmClient,
-  verdict: VolumeHook | null,
+  verdict: Verdict | null,
   claims: GateClaim[],
 ): Promise<ClaimVerdict[]> {
   return Promise.all(

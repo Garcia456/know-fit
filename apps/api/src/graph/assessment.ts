@@ -2,7 +2,7 @@ import { END, START, StateGraph } from '@langchain/langgraph';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AssessmentCardSchema, type AssessmentCard } from '../contracts/assessment.js';
-import { VolumeHookSchema } from '../contracts/metrics.js';
+import { VerdictSchema } from '../contracts/metrics.js';
 import {
   DraftSchema,
   assembleCitations,
@@ -100,7 +100,7 @@ export const AssessmentState = z.object({
       split_label: z.string().nullable(),
       goal: z.string().nullable(),
       body_parts: z.array(z.string()).default([]),
-      verdict: VolumeHookSchema,
+      verdict: VerdictSchema,
     })
     .nullable()
     .default(null),

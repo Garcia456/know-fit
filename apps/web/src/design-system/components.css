@@ -194,6 +194,14 @@
 .verdict { background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); border-radius: var(--r-4); padding: 13px 14px; margin-top: 12px; }
 .verdict p { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
 .verdict span { display: block; font-size: 12.5px; color: var(--muted); margin-top: 4px; font-weight: 400; }
+.signal-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.signal-row { display: grid; grid-template-columns: minmax(64px, 1fr) auto auto; gap: 10px; align-items: baseline; font-size: 12.5px; }
+.signal-row.is-headline { font-weight: 600; }
+.signal-label { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.signal-value { font-variant-numeric: tabular-nums; }
+.signal-status { font-size: 11.5px; color: var(--muted); }
+.signal-status--below, .signal-status--above { color: var(--ink); }
+.signal-coverage { margin: 8px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
 .advice { margin: 14px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; }
 .advice li { display: flex; gap: 10px; }
 .num {

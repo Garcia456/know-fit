@@ -36,6 +36,7 @@ interface TurnResponse {
   intent?: unknown;
   card?: Card | null;
   assessment?: unknown;
+  assessment_lookup?: unknown;
   notices?: unknown;
 }
 
@@ -155,6 +156,13 @@ function cardText(card: Card | null | undefined): string {
   return typeof card.title === 'string' ? card.title : '';
 }
 
+/** 评估卡是独立字段，不在 card union 里；把 advice 并入整段回复文本 */
+function assessmentText(value: unknown): string {
+  if (!value || typeof value !== 'object') return '';
+  const advice = (value as { advice?: unknown }).advice;
+  return typeof advice === 'string' ? advice : '';
+}
+
 async function cleanup(sessionIds: string[], conversationId: string | null): Promise<{ ok: boolean; error: string | null }> {
   const errors: string[] = [];
   for (const id of sessionIds) {
@@ -225,7 +233,12 @@ export default class ScenarioProvider implements ApiProvider {
 
       const finalReply = replies[replies.length - 1] ?? null;
       const finalCard = finalReply?.card ?? null;
-      const text = replies.map((reply) => cardText(reply.card)).join('\n');
+      const assessment = (finalReply?.assessment ?? null) as {
+        verdict?: { version?: unknown; signals?: unknown[] };
+      } | null;
+      const text = replies
+        .map((reply) => [cardText(reply.card), assessmentText(reply.assessment)].filter(Boolean).join('\n'))
+        .join('\n');
       const cleanupResult = await cleanup(sessionIds, conversationId);
 
       const payload = {
@@ -237,12 +250,17 @@ export default class ScenarioProvider implements ApiProvider {
         final_intent: str(finalReply?.intent),
         final_card_kind: str(finalCard?.kind),
         final_card: finalCard,
+        /** 评估是独立字段，不在 card union 里 */
+        assessment,
+        assessment_lookup: finalReply?.assessment_lookup ?? null,
         turns: replies.map((reply, index) => ({
           index,
           intent: str(reply.intent),
           card_kind: str(reply.card?.kind),
           session_id: reply.card?.kind === 'workout' ? str(reply.card.session_id) : null,
-          text: cardText(reply.card),
+          assessment: reply.assessment ?? null,
+          assessment_lookup: reply.assessment_lookup ?? null,
+          text: [cardText(reply.card), assessmentText(reply.assessment)].filter(Boolean).join('\n'),
         })),
         session_ids: sessionIds,
         same_session: sessionIds.length === 0 ? null : sessionIds.length === 1,
@@ -288,6 +306,8 @@ export default class ScenarioProvider implements ApiProvider {
           same_session: payload.same_session,
           exercise_count: payload.session?.exercise_count ?? null,
           total_volume_kg: payload.session?.total_volume_kg ?? null,
+          assessment_version: assessment?.verdict?.version ?? null,
+          assessment_signals: assessment?.verdict?.signals?.length ?? null,
           sessions_today_delta: payload.sessions_today_after - payload.sessions_today_before,
           cleanup_ok: payload.cleanup_ok,
         },

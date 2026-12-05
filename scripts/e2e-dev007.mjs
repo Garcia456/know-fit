@@ -277,9 +277,10 @@ try {
     assessment.status === 200 &&
     assessment.body.lookup_status === 'insufficient' &&
     missing.includes('sets') &&
-    missing.includes('split_label')
+    // 缺 split 不再挡评估；空记录只缺 sets
+    !missing.includes('split_label')
   ) {
-    ok('POST /api/assessments 空记录返回 insufficient 与 missing');
+    ok('POST /api/assessments 空记录返回 insufficient，只缺 sets');
   } else {
     bad(`评估缺失字段不对：${JSON.stringify(assessment.body)}`);
   }

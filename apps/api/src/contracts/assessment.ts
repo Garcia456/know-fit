@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { VolumeHookSchema } from './metrics.js';
+import { VerdictSchema } from './metrics.js';
 
 /**
  * 对外契约：一次评估。
@@ -28,7 +28,7 @@ export const AssessmentCardSchema = z.object({
   kind: z.literal('assessment'),
   assessment_id: z.string(),
   trigger: z.enum(['explicit', 'hook']),
-  verdict: VolumeHookSchema,
+  verdict: VerdictSchema,
   advice: z.string(),
   advice_claims: z.array(AdviceClaimSchema),
   has_source: z.boolean(),
@@ -55,3 +55,4 @@ export type AdviceClaim = z.infer<typeof AdviceClaimSchema>;
 export type AssessmentCard = z.infer<typeof AssessmentCardSchema>;
 export type AssessmentRequest = z.infer<typeof AssessmentRequestSchema>;
 export type AssessmentResponse = z.infer<typeof AssessmentResponseSchema>;
+export type Verdict = z.infer<typeof VerdictSchema>;

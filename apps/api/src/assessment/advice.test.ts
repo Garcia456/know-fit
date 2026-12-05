@@ -10,6 +10,7 @@ import {
 import type { AssessmentCandidate } from './types.js';
 import { buildGateWindows } from './windows.js';
 import { buildVolumeHook } from '../metrics/hook.js';
+import type { AssessmentVerdict } from '../contracts/metrics.js';
 
 const VERDICT = buildVolumeHook({ current: 2000, baseline: 2500, split_label: '推日' });
 
@@ -168,5 +169,47 @@ describe('建议的出口措辞', () => {
 
   it('空串也退回模板', () => {
     expect(sanitizeNoSourceAdvice('   ', VERDICT)).toContain('2000kg');
+  });
+});
+
+describe('无源兜底：按 RPE 偏好估算时要说出来', () => {
+  it('e1rm 带 assumed_rir → 文案标注「按你设置的 RPE 偏好估算」', () => {
+    const verdict: AssessmentVerdict = {
+      version: 2,
+      metric: 'multi',
+      headline_signal: 0,
+      signals: [
+        {
+          metric: 'e1rm',
+          scope: { kind: 'exercise', id: 'bench', label: '卧推', from: null, to: '2026-12-05' },
+          current: 98.6,
+          baseline: 93.3,
+          baseline_kind: 'prev_same_exercise',
+          delta: 5.3,
+          delta_pct: 5.68,
+          reference: null,
+          status: 'above',
+          confidence: 'medium',
+          assumed_rir: 2,
+        },
+      ],
+      coverage: {
+        working_sets: 4,
+        warmup_sets: 0,
+        inferred_sets: 0,
+        unclassified_sets: 0,
+        recognized_ratio: 1,
+        missing: [],
+      },
+      scope: { split_label: '推日' },
+      current: 98.6,
+      baseline: 93.3,
+      delta_pct: 5.68,
+      baseline_kind: 'prev_same_exercise',
+    };
+    const text = sanitizeNoSourceAdvice('有个博主说要多练', verdict);
+    expect(text).not.toContain('博主');
+    expect(text).toContain('按你设置的 RPE 偏好估算');
+    expect(text).toContain('98.6');
   });
 });

@@ -22,7 +22,7 @@ import { createRerankClient, resolveRerankProvider } from '../kb/rerank.js';
 import { createLlmClient } from '../llm/index.js';
 import { buildVolumeHook } from '../metrics/hook.js';
 import { createAssessmentRepo } from '../services/assessment.js';
-import type { VolumeHook } from '../contracts/metrics.js';
+import type { Verdict } from '../contracts/metrics.js';
 
 const USER = SINGLE_USER_ID;
 const EXCERPT = 60;
@@ -48,7 +48,7 @@ const computed =
   session.status === 'ok' ? await repo.computeTarget({ user_id: USER, session: session.session }) : null;
 
 // 干净克隆里还没有训练记录 —— 用一个明示的合成判定把管道跑通，不假装是真数据
-let verdict: VolumeHook;
+let verdict: Verdict;
 let goal: string | null;
 let synthetic = false;
 if (computed?.status === 'ok') {
@@ -62,8 +62,19 @@ if (computed?.status === 'ok') {
   if (computed?.status === 'insufficient') console.log(`   最近这次训练缺：${computed.missing.join('、')}`);
 }
 console.log(`\n── 1. 判定 ──`);
-line('训练', `${verdict.scope.split_label ?? '（无 split）'} ${verdict.current}kg`);
-line('基线', verdict.baseline === null ? '无' : `${verdict.baseline}kg`);
+if ('version' in verdict && verdict.version === 2) {
+  const headline = verdict.signals[verdict.headline_signal];
+  line(
+    '主信号',
+    headline
+      ? `${headline.metric} ${headline.scope.label ?? ''} ${headline.current ?? '—'}`.trim()
+      : '（缺 headline）',
+  );
+  line('覆盖', `${verdict.coverage.working_sets} 个有效组`);
+} else {
+  line('训练', `${verdict.scope.split_label ?? '（无 split）'} ${verdict.current}kg`);
+  line('基线', verdict.baseline === null ? '无' : `${verdict.baseline}kg`);
+}
 line('变化', verdict.delta_pct === null ? '无' : `${verdict.delta_pct}%`);
 line('目标', goal ?? (synthetic ? '（合成判定）' : '（档案没填）'));
 

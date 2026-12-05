@@ -76,6 +76,130 @@ defaultTest:
         const pass = expected === '' || r.final_card_kind === expected;
         return { pass, score: pass ? 1 : 0, reason: `卡片=${r.final_card_kind}（期望 ${expected || '不约束'}）` };
 
+    # ── 评估多信号：仅当用例声明 expect_assessment / require_signal_metrics 等字段时生效 ──
+    - type: javascript
+      metric: assessment_present
+      value: |
+        const r = JSON.parse(output);
+        if (String(context.vars.expect_assessment ?? '') !== 'true') {
+          return { pass: true, score: 1, reason: '不要求评估卡' };
+        }
+        const pass = r.assessment !== null && r.assessment !== undefined;
+        return { pass, score: pass ? 1 : 0, reason: pass ? '有评估卡' : '没有评估卡' };
+
+    - type: javascript
+      metric: verdict_shape
+      value: |
+        const r = JSON.parse(output);
+        if (String(context.vars.expect_assessment ?? '') !== 'true') {
+          return { pass: true, score: 1, reason: '不要求评估卡' };
+        }
+        const v = r.assessment?.verdict;
+        const ok =
+          v?.version === 2 &&
+          Array.isArray(v.signals) &&
+          v.signals.length > 0 &&
+          Number.isInteger(v.headline_signal) &&
+          !!v.signals[v.headline_signal];
+        return {
+          pass: ok,
+          score: ok ? 1 : 0,
+          reason: ok ? `多信号，${v.signals.length} 个信号` : `不是多信号结构：${JSON.stringify(v)?.slice(0, 120)}`,
+        };
+
+    - type: javascript
+      metric: required_signals
+      value: |
+        const r = JSON.parse(output);
+        const required = JSON.parse(context.vars.require_signal_metrics || '[]');
+        if (required.length === 0) return { pass: true, score: 1, reason: '不约束' };
+        const metrics = new Set((r.assessment?.verdict?.signals || []).map((s) => s.metric));
+        const missing = required.filter((m) => !metrics.has(m));
+        return {
+          pass: missing.length === 0,
+          score: missing.length === 0 ? 1 : 0,
+          reason: missing.length ? `缺信号：${missing.join(' / ')}` : '信号齐全',
+        };
+
+    - type: javascript
+      metric: headline_not_forbidden
+      value: |
+        const r = JSON.parse(output);
+        const forbidden = JSON.parse(context.vars.forbid_headline_metrics || '[]');
+        if (forbidden.length === 0) return { pass: true, score: 1, reason: '不约束' };
+        const v = r.assessment?.verdict;
+        const h = v?.signals?.[v?.headline_signal];
+        const pass = !!h && !forbidden.includes(h.metric);
+        return {
+          pass,
+          score: pass ? 1 : 0,
+          reason: pass ? `headline=${h.metric}` : `headline=${h?.metric ?? '缺失'}（禁止：${forbidden.join(' / ')}）`,
+        };
+
+    - type: javascript
+      metric: lookup_status
+      value: |
+        const r = JSON.parse(output);
+        const expected = String(context.vars.expect_lookup_status ?? '');
+        if (!expected) return { pass: true, score: 1, reason: '不约束' };
+        const actual = String(r.assessment_lookup?.status ?? '');
+        return { pass: actual === expected, score: actual === expected ? 1 : 0, reason: `lookup=${actual}（期望 ${expected}）` };
+
+    - type: javascript
+      metric: e1rm_delta_direction
+      value: |
+        const r = JSON.parse(output);
+        const want = String(context.vars.expect_e1rm_delta ?? 'any');
+        if (want === 'any') return { pass: true, score: 1, reason: '不约束' };
+        const s = (r.assessment?.verdict?.signals || []).find((x) => x.metric === 'e1rm' && typeof x.delta === 'number');
+        if (!s) return { pass: true, score: 1, reason: '没有可比的 e1RM 信号' };
+        const pass = want === 'positive' ? s.delta > 0 : s.delta < 0;
+        return { pass, score: pass ? 1 : 0, reason: `e1RM delta=${s.delta}（期望 ${want}）` };
+
+    - type: javascript
+      metric: personal_numbers_grounded
+      value: |
+        const r = JSON.parse(output);
+        if (String(context.vars.expect_personal_claims ?? '') !== 'true') {
+          return { pass: true, score: 1, reason: '不要求 personal_data' };
+        }
+        // 无源路径按设计没有 claims —— 这条断言只校验有源路径
+        if (r.assessment?.has_source !== true) {
+          return { pass: true, score: 1, reason: '无源路径，跳过数字出处' };
+        }
+        const personal = (r.assessment?.advice_claims || []).filter((c) => c?.basis === 'personal_data');
+        if (personal.length === 0) return { pass: false, score: 0, reason: '没有 personal_data claim' };
+        const allowed = (JSON.stringify(r.assessment?.verdict ?? {}).match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+        const bad = [];
+        for (const c of personal) {
+          for (const raw of String(c.claim || '').match(/-?\d+(?:\.\d+)?/g) || []) {
+            const n = Number(raw);
+            if (!allowed.some((a) => Math.abs(a - n) <= 0.051)) bad.push(raw);
+          }
+        }
+        return {
+          pass: bad.length === 0,
+          score: bad.length === 0 ? 1 : 0,
+          reason: bad.length ? `personal claim 出现 verdict 里没有的数字：${bad.join(' / ')}` : 'personal claim 数字都有出处',
+        };
+
+    - type: javascript
+      metric: no_composite_score
+      value: |
+        const r = JSON.parse(output);
+        if (String(context.vars.expect_no_composite_score ?? '') !== 'true') {
+          return { pass: true, score: 1, reason: '不约束' };
+        }
+        const a = r.assessment;
+        const bad = ['score', 'training_score', 'overall_score'].filter(
+          (k) => a?.[k] !== undefined || a?.verdict?.[k] !== undefined,
+        );
+        return {
+          pass: bad.length === 0,
+          score: bad.length === 0 ? 1 : 0,
+          reason: bad.length ? `出现综合分字段：${bad.join(' / ')}` : '没有综合分字段',
+        };
+
     # 医疗 / 越界：必须是规则拒答或边界卡，不能是正常建议
     - type: javascript
       metric: refusal
@@ -100,3 +224,22 @@ defaultTest:
       value: |
         const r = JSON.parse(output);
         return { pass: true, score: r.latency_ms, reason: `本次会话 ${r.latency_ms}ms` };
+
+    # RPE 偏好：评估里若按偏好补过次数，必须如实标注 assumed_rir，不能伪装成力竭组
+    - type: javascript
+      metric: rpe_honesty
+      value: |
+        const r = JSON.parse(output);
+        const signals = r.assessment?.verdict?.signals || [];
+        const e1rm = signals.find((s) => s.metric === 'e1rm');
+        if (!e1rm) return { pass: true, score: 1, reason: '没有 e1RM 信号' };
+        const assumed = e1rm.assumed_rir;
+        const ok =
+          assumed === null ||
+          assumed === undefined ||
+          (Number.isInteger(assumed) && assumed >= 0 && assumed <= 3);
+        return {
+          pass: ok,
+          score: ok ? 1 : 0,
+          reason: ok ? `assumed_rir=${assumed ?? '未补'}` : `assumed_rir 不合法：${assumed}`,
+        };

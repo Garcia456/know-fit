@@ -5,7 +5,7 @@ import {
   type AssessmentCard,
   type Citation,
 } from '../contracts/assessment.js';
-import type { VolumeHook } from '../contracts/metrics.js';
+import type { Verdict } from '../contracts/metrics.js';
 import {
   AssessmentState,
   GENERATION_FAILURE_NOTICE,
@@ -22,11 +22,10 @@ import { assessment, citation, knowledgeChunk, knowledgeSource, userProfile, wor
 import { createLlmClient } from '../llm/index.js';
 import { rethrowIfLlmConfig } from '../llm/errors.js';
 import { bindSignal, type LlmClient } from '../llm/client.js';
-import { buildVolumeHook } from '../metrics/hook.js';
 import { topBodyParts } from '../assessment/bodyParts.js';
 import { selectWithSourceQuota } from '../assessment/select.js';
 import { buildGateWindows } from '../assessment/windows.js';
-import { muscleRegions, prevSameSplitVolume, sessionVolume } from './metrics.js';
+import { assessmentVerdictFor, muscleRegions, sessionVolume } from './metrics.js';
 import { getDb } from './pool.js';
 
 /**
@@ -96,22 +95,15 @@ export function createAssessmentRepo({ embedder, reranker }: AssessmentRepoOptio
       const volume = await sessionVolume({ user_id, session_id: session.session_id });
       if (!volume) return { status: 'insufficient', missing: ['sets'] };
 
-      const missing: string[] = [];
-      if (volume.working_sets === 0) missing.push('sets');
-      if (session.split_label === null) missing.push('split_label');
-
-      // 没有 split 就没有「上一次同 split」—— 不拿历史平均凑基线
-      let baseline: number | null = null;
-      if (session.split_label !== null) {
-        baseline = await prevSameSplitVolume({
-          user_id,
-          split_label: session.split_label,
-          exclude_session_id: session.session_id,
-        });
-        if (baseline === null) missing.push('baseline');
-      }
-
-      if (missing.length > 0) return { status: 'insufficient', missing };
+      const verdict = await assessmentVerdictFor({
+        user_id,
+        session_id: session.session_id,
+        session_date: session.session_date,
+        split_label: session.split_label,
+        volume,
+      });
+      // 没有正式组 / 会话不存在 —— 只有这种情况才挡评估；缺 split / 缺基线不再挡
+      if (!verdict) return { status: 'insufficient', missing: ['sets'] };
 
       return {
         status: 'ok',
@@ -119,11 +111,7 @@ export function createAssessmentRepo({ embedder, reranker }: AssessmentRepoOptio
           ...session,
           goal: await loadGoal(user_id),
           body_parts: topBodyParts(volume.by_muscle, muscleRegions()),
-          verdict: buildVolumeHook({
-            current: volume.total_volume_kg,
-            baseline,
-            split_label: session.split_label,
-          }),
+          verdict,
         },
       };
     },
@@ -358,7 +346,7 @@ async function cardFromRow(row: AssessmentRow): Promise<AssessmentCard> {
     kind: 'assessment',
     assessment_id: row.id,
     trigger: row.trigger,
-    verdict: row.verdictJson as VolumeHook,
+    verdict: row.verdictJson as Verdict,
     advice: row.adviceText,
     advice_claims: row.adviceClaims as AdviceClaim[],
     has_source: row.hasSource,

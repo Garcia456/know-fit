@@ -35,6 +35,63 @@ export interface VolumeHook {
   baseline_kind: 'prev_same_split';
 }
 
+export type AssessmentSignalMetric =
+  | 'hard_sets'
+  | 'weekly_sets'
+  | 'tonnage'
+  | 'e1rm'
+  | 'relative_strength'
+  | 'bodyweight'
+  | 'adherence'
+  | 'pr';
+
+export interface AssessmentSignal {
+  metric: AssessmentSignalMetric;
+  scope: {
+    kind: 'session' | 'exercise' | 'muscle' | 'group' | 'week' | 'body';
+    id: string | null;
+    label: string | null;
+    from: string | null;
+    to: string | null;
+  };
+  current: number | null;
+  baseline: number | null;
+  baseline_kind:
+    | 'prev_same_exercise'
+    | 'prev_same_split'
+    | 'prev_week'
+    | 'rolling_4w'
+    | 'reference_band'
+    | 'none';
+  delta: number | null;
+  delta_pct: number | null;
+  reference: { low: number; high: number } | null;
+  status: 'above' | 'within' | 'below' | 'insufficient';
+  confidence: 'high' | 'medium' | 'low';
+}
+
+export interface AssessmentVerdict {
+  version: 2;
+  metric: 'multi';
+  headline_signal: number;
+  signals: AssessmentSignal[];
+  coverage: {
+    working_sets: number;
+    warmup_sets: number;
+    inferred_sets: number;
+    unclassified_sets: number;
+    recognized_ratio: number | null;
+    missing: string[];
+  };
+  scope: { split_label: string | null };
+  current: number;
+  baseline: number | null;
+  delta_pct: number | null;
+  baseline_kind: AssessmentSignal['baseline_kind'];
+}
+
+export type Verdict = VolumeHook | AssessmentVerdict;
+
 export interface Citation {
   citation_id: string;
   creator: string;
@@ -54,7 +111,7 @@ export interface AssessmentCard {
   kind: 'assessment';
   assessment_id: string;
   trigger: 'explicit' | 'hook';
-  verdict: VolumeHook;
+  verdict: Verdict;
   advice: string;
   advice_claims: AdviceClaim[];
   has_source: boolean;
@@ -96,7 +153,7 @@ export interface WorkoutCard {
   volume_kg: number;
   working_sets: number;
   note: string | null;
-  hook: VolumeHook | null;
+  hook: Verdict | null;
 }
 
 export interface MealItem {
@@ -402,7 +459,7 @@ export interface SessionDetail {
   note: string | null;
   exercises: SessionExercise[];
   volume: SessionVolume;
-  hook: VolumeHook;
+  hook: Verdict;
 }
 
 export type Gender = '男' | '女' | '其他';
@@ -465,12 +522,16 @@ export type Goal = '增肌' | '减脂' | '维持' | '增肌+减脂';
 
 export type TrainingFrequency = '二分化' | '三分化' | '四分化' | '五分化' | '不规律';
 
+/** RPE 偏好：平时每组大约练到几分（7–10）；null = 不确定 */
+export type DefaultRpe = 7 | 8 | 9 | 10;
+
 export interface Profile {
   height_cm: number | null;
   weight_kg: number | null;
   weight_date: string | null;
   goal: Goal | null;
   training_frequency: TrainingFrequency | null;
+  default_rpe: DefaultRpe | null;
   training_years: number | null;
   training_months: number | null;
   updated_at: string;

@@ -4034,3 +4034,32 @@ body.onboarding-open {
     min-height: 56px;
   }
 }
+
+/* RPE 偏好：标签旁的小信息按钮，点开/聚焦显示解释 */
+.lbl-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.lbl-info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.lbl-info:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+  border-radius: var(--r-full);
+}
+
+/* RPE 解释较长：允许换行，并限制宽度，避免撑出屏幕 */
+.tip-wrap .tip--long {
+  white-space: normal;
+  width: 240px;
+  max-width: calc(100vw - 48px);
+}

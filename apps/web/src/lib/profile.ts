@@ -1,4 +1,4 @@
-import type { Goal, ProfileInput, TrainingFrequency } from '../api/types';
+import type { DefaultRpe, Goal, ProfileInput, TrainingFrequency } from '../api/types';
 
 /** 档案表单的字符串 → 契约值。留空是合法值，不合法要当场说清楚。 */
 
@@ -7,6 +7,7 @@ export interface ProfileFormValues {
   weight: string;
   goal: Goal | null;
   frequency: TrainingFrequency | null;
+  rpe: DefaultRpe | null;
   years: number | null;
   months: number | null;
 }
@@ -79,6 +80,7 @@ export function parseProfileForm(values: ProfileFormValues): ProfileParseResult 
       weight_kg: 'value' in weight ? weight.value : null,
       goal: values.goal,
       training_frequency: values.frequency,
+      default_rpe: values.rpe,
       training_years: values.years,
       training_months: values.months,
     },
@@ -91,6 +93,7 @@ export function toFormValues(profile: {
   weight_kg: number | null;
   goal: Goal | null;
   training_frequency: TrainingFrequency | null;
+  default_rpe: DefaultRpe | null;
   training_years: number | null;
   training_months: number | null;
 }): ProfileFormValues {
@@ -99,7 +102,25 @@ export function toFormValues(profile: {
     weight: profile.weight_kg === null ? '' : String(profile.weight_kg),
     goal: profile.goal,
     frequency: profile.training_frequency,
+    rpe: profile.default_rpe,
     years: profile.training_years,
     months: profile.training_months,
   };
+}
+
+/** RPE 选项：主标签说人话，副标签给出 RPE 数值 */
+export const RPE_OPTIONS: { value: string; label: string }[] = [
+  { value: '', label: '不确定' },
+  { value: '10', label: 'RPE 10 · 每组都练到力竭' },
+  { value: '9', label: 'RPE 9 · 通常还能多做 1 次' },
+  { value: '8', label: 'RPE 8 · 通常还能多做 2 次' },
+  { value: '7', label: 'RPE 7 · 通常还能多做 3 次' },
+];
+
+export const RPE_HELP =
+  'RPE 是主观用力程度（1–10）：10 就是力竭，再也做不了一次；9 是还能多做 1 次；8 是还能多做 2 次。设置后，估算最大力量时会按这个余量补正；只影响力量估算，不改变有效组数。';
+
+/** 选项值字符串 → 契约值；空串 = 不确定 */
+export function parseRpe(value: string): DefaultRpe | null {
+  return value === '7' || value === '8' || value === '9' || value === '10' ? (Number(value) as DefaultRpe) : null;
 }

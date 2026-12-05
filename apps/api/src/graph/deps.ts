@@ -1,7 +1,7 @@
 import type { AssessmentCard } from '../contracts/assessment.js';
 import type { TrainingFrequency } from '../contracts/sessions.js';
 import type { EditRequest, MissingField, QueryRequest, RecordStatus } from '../contracts/extraction.js';
-import type { VolumeHook } from '../contracts/metrics.js';
+import type { Verdict } from '../contracts/metrics.js';
 import type { KnowledgeCard, TurnCard, WorkoutCard, WorkoutCardExercise, WorkoutCardSet } from '../contracts/turn.js';
 import type { TrainingBand, TurnHistoryItem } from './state.js';
 import type { LlmClient } from '../llm/client.js';
@@ -72,7 +72,7 @@ export interface TurnDeps {
    * 数据钩子也由调用方注入 —— 它要读历史记录算环比，同样不归图管。
    * 不注入时卡片不带钩子。
    */
-  computeHook?: (input: HookInput) => Promise<VolumeHook>;
+  computeHook?: (input: HookInput) => Promise<Verdict>;
   /**
    * 评估子图由调用方注入 —— 知识库故障不能拖垮录入，
    * 所以这条通道失败只降级成一条 notice，不影响卡片。

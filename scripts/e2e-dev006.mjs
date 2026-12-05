@@ -60,7 +60,7 @@ try {
 try {
   profileBefore = (
     await client.query(
-      'SELECT height_cm, goal, training_started_on, updated_at FROM user_profile WHERE user_id = $1',
+      'SELECT height_cm, goal, default_rpe, training_started_on, updated_at FROM user_profile WHERE user_id = $1',
       [USER],
     )
   ).rows[0];
@@ -75,13 +75,14 @@ try {
     height_cm: 178,
     weight_kg: 72.5,
     goal: '增肌+减脂',
+    default_rpe: 8,
     training_years: 1,
     training_months: 0,
   };
   const put = await call('/profile', { method: 'PUT', body: JSON.stringify(input) });
   if (put.status !== 200) bad(`PUT /api/profile 返回 ${put.status}：${JSON.stringify(put.body)}`);
   else {
-    const same = ['height_cm', 'weight_kg', 'goal', 'training_years', 'training_months'].every(
+    const same = ['height_cm', 'weight_kg', 'goal', 'default_rpe', 'training_years', 'training_months'].every(
       (k) => put.body[k] === input[k],
     );
     if (same && typeof put.body.updated_at === 'string') ok('PUT /api/profile 写入并回读一致');
@@ -91,7 +92,7 @@ try {
   const got = await call('/profile', { method: 'GET' });
   if (
     got.status === 200 &&
-    ['height_cm', 'weight_kg', 'goal', 'training_years', 'training_months'].every((k) => got.body[k] === input[k])
+    ['height_cm', 'weight_kg', 'goal', 'default_rpe', 'training_years', 'training_months'].every((k) => got.body[k] === input[k])
   ) {
     ok('GET /api/profile 回读一致');
   } else {
@@ -178,9 +179,16 @@ try {
     if (sessionId) await client.query('DELETE FROM workout_session WHERE id = $1', [sessionId]);
     if (profileBefore) {
       await client.query(
-        `UPDATE user_profile SET height_cm = $2, goal = $3, training_started_on = $4, updated_at = $5
+        `UPDATE user_profile SET height_cm = $2, goal = $3, default_rpe = $4, training_started_on = $5, updated_at = $6
           WHERE user_id = $1`,
-        [USER, profileBefore.height_cm, profileBefore.goal, profileBefore.training_started_on, profileBefore.updated_at],
+        [
+          USER,
+          profileBefore.height_cm,
+          profileBefore.goal,
+          profileBefore.default_rpe,
+          profileBefore.training_started_on,
+          profileBefore.updated_at,
+        ],
       );
     }
     await client.query('DELETE FROM body_metric WHERE user_id = $1 AND date = $2', [USER, date]);

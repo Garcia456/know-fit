@@ -9,11 +9,13 @@ interface Props {
   align?: 'start' | 'end';
   /** 由外部收起（比如菜单已经展开） */
   hidden?: boolean;
+  /** 长解释允许换行（否则 tip 默认 nowrap 会撑出屏幕） */
+  long?: boolean;
   children: ReactNode;
 }
 
 /** 悬停 450ms 或键盘聚焦才浮出白底小提示，外观与推测提示同一套 */
-export function Tip({ text, align = 'start', hidden = false, children }: Props) {
+export function Tip({ text, align = 'start', hidden = false, long = false, children }: Props) {
   const reduced = useReducedMotion();
   const [hover, setHover] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -55,7 +57,7 @@ export function Tip({ text, align = 'start', hidden = false, children }: Props) 
       <AnimatePresence>
         {open ? (
           <m.span
-            className={align === 'end' ? 'tip tip--end' : 'tip'}
+            className={['tip', align === 'end' ? 'tip--end' : '', long ? 'tip--long' : ''].filter(Boolean).join(' ')}
             role="tooltip"
             initial={reduced ? false : { opacity: 0, y: -3 }}
             animate={{ opacity: 1, y: 0 }}

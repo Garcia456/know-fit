@@ -27,6 +27,7 @@ export async function getProfile(user_id: string, now: Date = new Date()): Promi
     weight_date: weight?.date ?? null,
     goal: asGoal(row?.goal),
     training_frequency: asTrainingFrequency(row?.trainingFrequency),
+    default_rpe: asDefaultRpe(row?.defaultRpe),
     ...training,
     updated_at: (row?.updatedAt ?? now).toISOString(),
   };
@@ -69,6 +70,12 @@ function asTrainingFrequency(v: string | null | undefined): Profile['training_fr
     : null;
 }
 
+/** 库里是 real —— 只认 7–10 的整数档位，别的当没填 */
+function asDefaultRpe(v: number | null | undefined): Profile['default_rpe'] {
+  if (v === null || v === undefined) return null;
+  return Number.isInteger(v) && v >= 7 && v <= 10 ? v : null;
+}
+
 /** 留空也允许保存：null 表示「没填」，不表示「清空历史」。 */
 export async function saveProfile(input: {
   user_id: string;
@@ -83,6 +90,7 @@ export async function saveProfile(input: {
       : startMonth(input.profile.training_years, input.profile.training_months, now);
   // 省略 = 旧客户端没这个字段，保留库里原值；显式 null 才清空
   const frequency = input.profile.training_frequency;
+  const defaultRpe = input.profile.default_rpe;
 
   await db.transaction(async (tx) => {
     await tx
@@ -92,6 +100,7 @@ export async function saveProfile(input: {
         heightCm: input.profile.height_cm,
         goal: input.profile.goal,
         trainingFrequency: frequency ?? null,
+        defaultRpe: defaultRpe ?? null,
         trainingStartedOn,
         updatedAt: now,
       })
@@ -101,6 +110,7 @@ export async function saveProfile(input: {
           heightCm: input.profile.height_cm,
           goal: input.profile.goal,
           ...(frequency === undefined ? {} : { trainingFrequency: frequency }),
+          ...(defaultRpe === undefined ? {} : { defaultRpe }),
           trainingStartedOn,
           updatedAt: now,
         },
@@ -174,4 +184,14 @@ export async function bodyweightOn(user_id: string, date: string): Promise<numbe
     .orderBy(desc(bodyMetric.date))
     .limit(1);
   return rows[0]?.weightKg ?? null;
+}
+
+/** RPE 偏好：估算 e1RM 时补「离力竭还差几次」；没填返回 null */
+export async function defaultRpeFor(user_id: string): Promise<number | null> {
+  const rows = await getDb()
+    .select({ defaultRpe: userProfile.defaultRpe })
+    .from(userProfile)
+    .where(eq(userProfile.userId, user_id))
+    .limit(1);
+  return asDefaultRpe(rows[0]?.defaultRpe);
 }
