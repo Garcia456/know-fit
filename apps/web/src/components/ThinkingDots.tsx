@@ -10,6 +10,7 @@ const PLAYBACK_RATE = 0.6;
 const BREATHE_AMPLITUDE = 0.13;
 const BREATHE_PERIOD_SECONDS = 2.3;
 const ICON_ROTATION_SPEED = 0.28;
+const HEAD_LOOK_SECONDS = 3;
 
 const LATTICE_POINTS: Point3[] = [];
 for (const x of [-1, 0, 1]) {
@@ -80,6 +81,51 @@ type DotFrame = {
   opacity: number;
 };
 
+function easeInOut(progress: number) {
+  return progress * progress * (3 - 2 * progress);
+}
+
+function smoothstep(edge0: number, edge1: number, value: number) {
+  const progress = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
+  return easeInOut(progress);
+}
+
+/**
+ * 前 3 秒是“人头”动作：平滑缓动带动整个点阵右看、左看、低头。
+ * 此时不播放翻转 / 呼吸 / 自转，第 3 秒姿态已经回到正中，可直接接原点阵动画。
+ */
+function projectHeadFrame(seconds: number): DotFrame[] {
+  const glanceRight = seconds - 0.12;
+  const glanceLeft = seconds - 1.12;
+  const glanceDown = seconds - 2.12;
+  const lookRight = smoothstep(0, 0.46, glanceRight) * (1 - smoothstep(0.7, 1, glanceRight));
+  const lookLeft = smoothstep(0, 0.48, glanceLeft) * (1 - smoothstep(0.7, 1, glanceLeft));
+  const lookDown = smoothstep(0, 0.42, glanceDown) * (1 - smoothstep(0.42, 0.72, glanceDown));
+  const yaw = lookRight * 0.54 - lookLeft * 0.46;
+  const pitch = lookDown * 0.36;
+  const yawCosine = Math.cos(yaw);
+  const yawSine = Math.sin(yaw);
+  const pitchCosine = Math.cos(pitch);
+  const pitchSine = Math.sin(pitch);
+  const baseTilt = 1.22;
+
+  return DOT_POINTS.map(({ sphere }) => {
+    const turnedX = sphere[0] * yawCosine - sphere[2] * yawSine;
+    const turnedZ = sphere[0] * yawSine + sphere[2] * yawCosine;
+    const pitchedY = sphere[1] * pitchCosine - turnedZ * pitchSine;
+    const pitchedZ = sphere[1] * pitchSine + turnedZ * pitchCosine;
+    const rotated = rotatePoint([turnedX, pitchedY, pitchedZ], baseTilt, 0, 0);
+    const depth = (rotated[2] + 1) / 2;
+    const perspective = 1 + rotated[2] * 0.12;
+    return {
+      cx: CENTER + rotated[0] * SPREAD * perspective,
+      cy: CENTER - rotated[1] * SPREAD * perspective,
+      r: (0.48 + 0.52 * depth) * perspective,
+      opacity: 0.24 + 0.76 * depth,
+    };
+  });
+}
+
 function projectFrame(seconds: number, allowTwist: boolean): DotFrame[] {
   const step = Math.floor(seconds / 0.26);
   const local = (seconds - step * 0.26) / 0.18;
@@ -117,10 +163,11 @@ function projectFrame(seconds: number, allowTwist: boolean): DotFrame[] {
   });
 }
 
-const STATIC_FRAME = projectFrame(0, false);
+const STATIC_FRAME = projectHeadFrame(0);
 
 export function ThinkingDots() {
   const dotRefs = useRef<Array<SVGCircleElement | null>>([]);
+  const svgRef = useRef<SVGSVGElement | null>(null);
 
   useEffect(() => {
     const media = typeof window.matchMedia === 'function'
@@ -130,8 +177,7 @@ export function ThinkingDots() {
     let frame = 0;
     let startedAt: number | null = null;
 
-    const paint = (seconds: number, allowTwist: boolean) => {
-      const dots = projectFrame(seconds, allowTwist);
+    const paint = (dots: DotFrame[]) => {
       dots.forEach((dot, index) => {
         const circle = dotRefs.current[index];
         if (!circle) return;
@@ -142,6 +188,10 @@ export function ThinkingDots() {
       });
     };
 
+    const setPhase = (phase: 'head' | 'dots' | 'still') => {
+      svgRef.current?.setAttribute('data-motion-phase', phase);
+    };
+
     const stop = () => {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
@@ -150,16 +200,25 @@ export function ThinkingDots() {
 
     const tick = (time: number) => {
       startedAt ??= time;
-      paint(((time - startedAt) / 1000) * PLAYBACK_RATE, true);
+      const elapsed = (time - startedAt) / 1000;
+      const inHeadPhase = elapsed < HEAD_LOOK_SECONDS;
+      setPhase(inHeadPhase ? 'head' : 'dots');
+      paint(
+        inHeadPhase
+          ? projectHeadFrame(elapsed)
+          : projectFrame((elapsed - HEAD_LOOK_SECONDS) * PLAYBACK_RATE, true),
+      );
       frame = requestAnimationFrame(tick);
     };
 
     const start = () => {
       stop();
       if (reducedMotion || typeof requestAnimationFrame !== 'function') {
-        paint(0.38, false);
+        setPhase('still');
+        paint(STATIC_FRAME);
         return;
       }
+      setPhase('head');
       frame = requestAnimationFrame(tick);
     };
 
@@ -178,8 +237,10 @@ export function ThinkingDots() {
 
   return (
     <svg
+      ref={svgRef}
       className="thinking-dots"
       viewBox={`0 0 ${VIEW_SIZE} ${VIEW_SIZE}`}
+      data-motion-phase="head"
       aria-hidden="true"
       focusable="false"
     >
