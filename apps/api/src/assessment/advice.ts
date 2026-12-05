@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AdviceClaim } from '../contracts/assessment.js';
-import type { VolumeHook } from '../contracts/metrics.js';
+import { isAssessmentVerdict, type Verdict } from '../contracts/metrics.js';
 import type { AssessmentCandidate } from './types.js';
 
 /**
@@ -146,9 +146,43 @@ export function toAdviceClaims(draft: Draft, citationIds: (string | null)[]): Ad
 const SOURCE_HINT = /博主|up主|UP主|视频里说|视频里讲/;
 
 /** 无源建议不得暗示来源；命中就退回确定性模板（不把措辞交给模型） */
-export function sanitizeNoSourceAdvice(text: string, verdict: VolumeHook): string {
+export function sanitizeNoSourceAdvice(text: string, verdict: Verdict): string {
   const trimmed = text.trim();
   if (trimmed.length > 0 && !SOURCE_HINT.test(trimmed)) return trimmed;
+
+  if (isAssessmentVerdict(verdict)) {
+    const signal = verdict.signals[verdict.headline_signal];
+    if (!signal) {
+      return `这次训练记了 ${verdict.coverage.working_sets} 个有效组。先保持节奏，下一周再看趋势。`;
+    }
+    const label = signal.scope.label?.trim() || '这次';
+    if (signal.metric === 'e1rm') {
+      const current = signal.current ?? 0;
+      const basis =
+        signal.assumed_rir != null
+          ? `按你设置的 RPE 偏好估算，`
+          : '';
+      if (signal.delta_pct === null) {
+        return `${basis}${label}这次 e1RM 约 ${current}kg，还没有可比的上一回。先把动作做稳，再考虑加量。`;
+      }
+      return `${basis}${label}这次 e1RM 约 ${current}kg，比上次${signal.delta_pct >= 0 ? '高' : '低'} ${Math.abs(signal.delta_pct)}%。先保持动作质量，再考虑加量。`;
+    }
+    if (signal.metric === 'weekly_sets') {
+      const change =
+        signal.delta_pct === null
+          ? '，过去 4 周还没有可比数据'
+          : `，比过去 4 周平均${signal.delta_pct >= 0 ? '多' : '少'} ${Math.abs(signal.delta_pct)}%`;
+      return `这周${label}累计 ${signal.current ?? 0} 加权组${change}。先按当前节奏练，下一周再看变化。`;
+    }
+    if (signal.metric === 'hard_sets') {
+      const change =
+        signal.delta_pct === null
+          ? ''
+          : `，比上次同 split ${signal.delta_pct >= 0 ? '多' : '少'} ${Math.abs(signal.delta_pct)}%`;
+      return `这次${label}有 ${signal.current ?? 0} 个有效组${change}。先保持节奏，再考虑调整。`;
+    }
+    return `这次训练记了 ${verdict.coverage.working_sets} 个有效组。先保持节奏，下一周再看趋势。`;
+  }
 
   const delta = verdict.delta_pct;
   const change =

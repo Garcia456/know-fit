@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { MissingFieldSchema, RecordStatusSchema, SetDropSchema, SetTagSchema } from './extraction.js';
-import { SessionVolumeSchema, VolumeHookSchema } from './metrics.js';
+import { SessionVolumeSchema, VerdictSchema } from './metrics.js';
 
 /**
  * 数据页 / 档案页 / F7 的对外契约。
@@ -55,7 +55,7 @@ export const SessionDetailSchema = z.object({
   exercises: z.array(SessionExerciseSchema),
   volume: SessionVolumeSchema,
   /** 数据页的环比卡片 —— 基线 = 同 split 上一次 */
-  hook: VolumeHookSchema,
+  hook: VerdictSchema,
 });
 
 /** PATCH 只追加：至少带一个动作；note 只用于「原本为空」的补写。 */
@@ -136,6 +136,12 @@ export const TrainingFrequencyValueSchema = z.enum([
 ]);
 export const TrainingFrequencySchema = TrainingFrequencyValueSchema.nullable();
 
+/**
+ * RPE 偏好：平时每组大约练到几分。
+ * 只接受 7–10；null = 不确定。7 以下对 e1RM 估算已无参考价值，不收。
+ */
+export const DefaultRpeSchema = z.number().min(7).max(10).nullable();
+
 const TrainingExperience = {
   /** 训练年限：整年 0–50；与 training_months 同为 null 表示未填 */
   training_years: z.number().int().min(0).max(50).nullable(),
@@ -151,6 +157,7 @@ export const ProfileSchema = z
     weight_date: DateSchema.nullable(),
     goal: z.enum(['增肌', '减脂', '维持', '增肌+减脂']).nullable(),
     training_frequency: TrainingFrequencySchema,
+    default_rpe: DefaultRpeSchema,
     ...TrainingExperience,
     updated_at: z.string(),
   })
@@ -166,6 +173,8 @@ export const ProfileInputSchema = z
     goal: z.enum(['增肌', '减脂', '维持', '增肌+减脂']).nullable(),
     /** 旧客户端不传也合法 —— 省略表示不改，显式 null 才清空 */
     training_frequency: TrainingFrequencySchema.optional(),
+    /** 同上：省略不改，显式 null 清空 */
+    default_rpe: DefaultRpeSchema.optional(),
     ...TrainingExperience,
   })
   .refine(
@@ -202,6 +211,7 @@ export type UpdateSessionRequest = z.infer<typeof UpdateSessionRequestSchema>;
 export type Profile = z.infer<typeof ProfileSchema>;
 export type ProfileInput = z.infer<typeof ProfileInputSchema>;
 export type TrainingFrequency = z.infer<typeof TrainingFrequencyValueSchema>;
+export type DefaultRpe = z.infer<typeof DefaultRpeSchema>;
 export type Nudge = z.infer<typeof NudgeSchema>;
 export type NudgeNextResponse = z.infer<typeof NudgeNextResponseSchema>;
 export type NudgeAction = z.infer<typeof NudgeActionSchema>;

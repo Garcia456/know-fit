@@ -160,10 +160,26 @@ describe('volumeHookFor：给卡片的钩子', () => {
       ],
     });
 
-    expect(hook.current).toBe(2000);
-    expect(hook.baseline).toBe(2500);
-    expect(hook.delta_pct).toBe(-20);
-    expect(hook.baseline_kind).toBe('prev_same_split');
+    if (!('version' in hook)) throw new Error('应为 v2 判定');
+    expect(hook.version).toBe(2);
+
+    const metrics = hook.signals.map((signal) => signal.metric);
+    expect(metrics).toContain('e1rm');
+    expect(metrics).toContain('weekly_sets');
+    expect(metrics).toContain('hard_sets');
+    expect(metrics).toContain('tonnage');
+
+    const hard = hook.signals.find((signal) => signal.metric === 'hard_sets')!;
+    expect(hard.current).toBe(5);
+    expect(hard.baseline).toBe(5);
+    expect(hard.delta).toBe(0);
+
+    const tonnage = hook.signals.find((signal) => signal.metric === 'tonnage')!;
+    expect(tonnage.current).toBe(2000);
+    expect(tonnage.baseline).toBe(2500);
+    expect(tonnage.delta_pct).toBe(-20);
+
+    expect(hook.signals[hook.headline_signal]!.metric).not.toBe('tonnage');
     void a;
   });
 });

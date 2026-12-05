@@ -184,7 +184,7 @@ describe('answerQuery：区间容量', () => {
     expect(card.reply).toContain('本周');
     expect(card.reply).toContain('练了 1 天');
     expect(card.reply).toContain('840kg');
-    expect(card.reply).toContain('2 个正式组');
+    expect(card.reply).toContain('2 个有效组');
   });
 
   it('最近 3 周 → 含本周在内的记录一起算', async () => {
@@ -199,7 +199,7 @@ describe('answerQuery：区间容量', () => {
     expect(card.reply).toContain('最近 3 周');
     expect(card.reply).toContain('练了 2 天');
     expect(card.reply).toContain('1840kg');
-    expect(card.reply).toContain('4 个正式组');
+    expect(card.reply).toContain('4 个有效组');
   });
 });
 

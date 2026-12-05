@@ -40,7 +40,7 @@ function formatExercise(exercise: SessionExercise): string {
 
 function formatSession(detail: SessionDetail): string {
   const body = detail.exercises.map(formatExercise).join('；');
-  const volume = `总容量 ${Math.round(detail.volume.total_volume_kg)}kg，${detail.volume.working_sets} 个正式组`;
+  const volume = `${detail.volume.working_sets} 个正式组，总容量 ${Math.round(detail.volume.total_volume_kg)}kg`;
   return `${detail.split_label ? `${detail.split_label}：` : ''}${body || '（没有动作）'}。${volume}`;
 }
 
@@ -141,7 +141,7 @@ export async function answerQuery(input: {
     }
     return chat(
       `${range.label}（${span}）：练了 ${stats.training_days} 天，` +
-        `总容量 ${Math.round(stats.total_volume_kg)}kg，${stats.working_sets} 个正式组。`,
+        `${stats.hard_sets} 个有效组，总容量 ${Math.round(stats.total_volume_kg)}kg。`,
     );
   }
 

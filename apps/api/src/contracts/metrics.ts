@@ -14,6 +14,90 @@ export const VolumeHookSchema = z.object({
   baseline_kind: z.literal('prev_same_split'),
 });
 
+/**
+ * 评估 v2：一个 headline + 若干确定性信号。
+ *
+ * 字段只带数值与标签 —— 措辞归模板 / LLM。
+ * `tonnage` 可以出现在 signals 里，但不该成为 headline（由 builder 与评测双重约束）。
+ */
+export const AssessmentSignalSchema = z.object({
+  metric: z.enum([
+    'hard_sets',
+    'weekly_sets',
+    'tonnage',
+    'e1rm',
+    'relative_strength',
+    'bodyweight',
+    'adherence',
+    'pr',
+  ]),
+  scope: z.object({
+    kind: z.enum(['session', 'exercise', 'muscle', 'group', 'week', 'body']),
+    id: z.string().nullable(),
+    label: z.string().nullable(),
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+  }),
+  current: z.number().nullable(),
+  baseline: z.number().nullable(),
+  baseline_kind: z.enum([
+    'prev_same_exercise',
+    'prev_same_split',
+    'prev_week',
+    'rolling_4w',
+    'reference_band',
+    'none',
+  ]),
+  delta: z.number().nullable(),
+  delta_pct: z.number().nullable(),
+  /** 参考区间：未来相对力量等指标用；周有效组已改为和本人 4 周均值比，不再下发 */
+  reference: z.object({ low: z.number(), high: z.number() }).nullable(),
+  status: z.enum(['above', 'within', 'below', 'insufficient']),
+  confidence: z.enum(['high', 'medium', 'low']),
+  /** 估算 e1RM 时按档案 RPE 偏好补了几次；null = 力竭组或没设偏好 */
+  assumed_rir: z.number().int().min(0).max(3).nullable().optional(),
+});
+
+export const AssessmentVerdictSchema = z
+  .object({
+    version: z.literal(2),
+    metric: z.literal('multi'),
+    headline_signal: z.number().int().nonnegative(),
+    signals: z.array(AssessmentSignalSchema).min(1).max(6),
+    coverage: z.object({
+      working_sets: z.number().int(),
+      warmup_sets: z.number().int(),
+      inferred_sets: z.number().int(),
+      unclassified_sets: z.number().int(),
+      recognized_ratio: z.number().nullable(),
+      missing: z.array(z.string()),
+    }),
+    /**
+     * headline 的兼容镜像 —— 旧 RAG / 旧卡片仍能读 current / delta_pct；
+     * 新代码应优先读 signals[headline_signal]。
+     */
+    scope: z.object({ split_label: z.string().nullable() }),
+    current: z.number(),
+    baseline: z.number().nullable(),
+    delta_pct: z.number().nullable(),
+    baseline_kind: AssessmentSignalSchema.shape.baseline_kind,
+  })
+  .superRefine((verdict, ctx) => {
+    if (verdict.headline_signal >= verdict.signals.length) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'headline_signal 必须指向 signals 里的下标',
+        path: ['headline_signal'],
+      });
+    }
+  });
+
+export const VerdictSchema = z.union([VolumeHookSchema, AssessmentVerdictSchema]);
+
+export function isAssessmentVerdict(verdict: Verdict): verdict is AssessmentVerdict {
+  return (verdict as AssessmentVerdict).version === 2;
+}
+
 export const SessionVolumeSchema = z.object({
   session_id: z.string(),
   total_volume_kg: z.number(),
@@ -136,6 +220,9 @@ export const StatsRangeSchema = z.object({
 });
 
 export type VolumeHook = z.infer<typeof VolumeHookSchema>;
+export type AssessmentSignal = z.infer<typeof AssessmentSignalSchema>;
+export type AssessmentVerdict = z.infer<typeof AssessmentVerdictSchema>;
+export type Verdict = z.infer<typeof VerdictSchema>;
 export type SessionVolume = z.infer<typeof SessionVolumeSchema>;
 export type WeeklyVolumePoint = z.infer<typeof WeeklyVolumePointSchema>;
 export type WeeklyVolume = z.infer<typeof WeeklyVolumeSchema>;

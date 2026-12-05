@@ -1,9 +1,10 @@
 import { and, asc, desc, eq, gte, isNull, lt, lte, or } from 'drizzle-orm';
 import { bodyMetric, exerciseEntry, setEntry, workoutSession } from '../db/schema.js';
 import type {
+  AssessmentVerdict,
   SessionVolume,
   StatsRange,
-  VolumeHook,
+  Verdict,
   WeeklyVolume,
   WeightHistory,
 } from '../contracts/metrics.js';
@@ -11,6 +12,14 @@ import { toLocalDate } from '../extraction/dates.js';
 import type { HookInput } from '../graph/deps.js';
 import { loadSeed, type Seed } from '../seed/load.js';
 import { buildVolumeHook } from '../metrics/hook.js';
+import { bestE1rm } from '../metrics/e1rm.js';
+import { bodyweightLoadFactor } from '../metrics/bodyweight.js';
+import {
+  buildAssessmentVerdict,
+  type E1rmPoint,
+  type ExerciseVerdictInput,
+  type GroupVerdictInput,
+} from '../metrics/verdict.js';
 import { allocateMuscleVolume, type AllocExercise } from '../metrics/regions.js';
 import { countWorkingSets, summarizeHardSets } from '../metrics/hardSets.js';
 import {
@@ -19,6 +28,7 @@ import {
 } from '../metrics/muscleGroups.js';
 import { computeVolume, type VolumeSet } from '../metrics/volume.js';
 import { getDb } from './pool.js';
+import { bodyweightOn, defaultRpeFor } from './profile.js';
 
 /**
  * 训练量的读与算。
@@ -29,6 +39,11 @@ let cachedSeed: Seed | null = null;
 function seed(): Seed {
   cachedSeed ??= loadSeed();
   return cachedSeed;
+}
+
+/** 给评估服务复用同一份 seed，避免重复读盘 */
+export function metricSeed(): Seed {
+  return seed();
 }
 
 /** 20 块肌群及 coarse 归类 —— 检索 query 聚部位用 */
@@ -131,12 +146,12 @@ export async function sessionVolume(input: {
   };
 }
 
-/** 同一个 split 的上一次训练的容量 —— 没有更早的同 split 记录时返回 null */
-export async function prevSameSplitVolume(input: {
+/** 排在本条之前的同 split 训练 —— 没有时返回 null */
+async function prevSameSplitSession(input: {
   user_id: string;
   split_label: string | null;
   exclude_session_id: string;
-}): Promise<number | null> {
+}): Promise<{ id: string; date: string } | null> {
   const db = getDb();
   const { user_id, split_label, exclude_session_id } = input;
 
@@ -153,7 +168,7 @@ export async function prevSameSplitVolume(input: {
     split_label === null ? isNull(workoutSession.splitLabel) : eq(workoutSession.splitLabel, split_label);
 
   const rows = await db
-    .select({ id: workoutSession.id })
+    .select({ id: workoutSession.id, date: workoutSession.date })
     .from(workoutSession)
     .where(
       and(
@@ -168,15 +183,32 @@ export async function prevSameSplitVolume(input: {
     .orderBy(desc(workoutSession.date), desc(workoutSession.createdAt))
     .limit(1);
 
-  const prev = rows[0];
+  return rows[0] ?? null;
+}
+
+/** 同一个 split 的上一次训练的容量 —— 没有更早的同 split 记录时返回 null */
+export async function prevSameSplitVolume(input: {
+  user_id: string;
+  split_label: string | null;
+  exclude_session_id: string;
+}): Promise<number | null> {
+  const prev = await prevSameSplitSession(input);
   if (!prev) return null;
 
-  const v = await sessionVolume({ user_id, session_id: prev.id });
+  const v = await sessionVolume({ user_id: input.user_id, session_id: prev.id });
   return v?.total_volume_kg ?? null;
 }
 
-/** 记录完成后给卡片配的钩子 —— 本次容量（现算）+ 同 split 上一次的容量（读库） */
-export async function volumeHookFor(input: HookInput): Promise<VolumeHook> {
+/** 记录完成后给卡片配的钩子 —— 优先 v2 多信号；空记录退回旧的吨位钩子 */
+export async function volumeHookFor(input: HookInput): Promise<Verdict> {
+  const verdict = await assessmentVerdictFor({
+    user_id: input.user_id,
+    session_id: input.session_id,
+    session_date: input.session_date,
+    split_label: input.split_label,
+  });
+  if (verdict) return verdict;
+
   const current = computeVolume(input.exercises.flatMap((e) => e.sets)).total_kg;
   const baseline = await prevSameSplitVolume({
     user_id: input.user_id,
@@ -201,12 +233,12 @@ function mondayOf(d: Date): Date {
   return c;
 }
 
-function weekStartOf(dateKey: string): string {
+export function weekStartOf(dateKey: string): string {
   return toLocalDate(mondayOf(new Date(`${dateKey}T00:00:00`)));
 }
 
 /** 日期键平移 —— 交给 Date 处理跨月 / 跨年与夏令时 */
-function shiftDateKey(dateKey: string, days: number): string {
+export function shiftDateKey(dateKey: string, days: number): string {
   const d = new Date(`${dateKey}T00:00:00`);
   d.setDate(d.getDate() + days);
   return toLocalDate(d);
@@ -470,4 +502,299 @@ export async function statsRange(input: {
         ? round2(weightLatest.weight_kg - weightFirst.weight_kg)
         : null,
   };
+}
+
+interface SessionVerdictEntry {
+  entry_id: string;
+  exercise_id: string | null;
+  region_fallback: string | null;
+  raw_name: string;
+  sets: VolumeSet[];
+}
+
+/** 读一次训练的全部组 —— 评估与历史卡共用，保留 raw_name 供展示 */
+async function loadSessionVerdictEntries(input: {
+  user_id: string;
+  session_id: string;
+}): Promise<SessionVerdictEntry[]> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      entryId: exerciseEntry.id,
+      exerciseId: exerciseEntry.exerciseId,
+      regionFallback: exerciseEntry.regionFallback,
+      rawName: exerciseEntry.rawName,
+      weightKg: setEntry.weightKg,
+      reps: setEntry.reps,
+      setType: setEntry.setType,
+      isInferred: setEntry.isInferred,
+      bodyweightKg: setEntry.bodyweightKg,
+      tags: setEntry.tags,
+      drops: setEntry.drops,
+    })
+    .from(setEntry)
+    .innerJoin(exerciseEntry, eq(setEntry.exerciseEntryId, exerciseEntry.id))
+    .innerJoin(workoutSession, eq(exerciseEntry.sessionId, workoutSession.id))
+    .where(and(eq(workoutSession.userId, input.user_id), eq(workoutSession.id, input.session_id)))
+    .orderBy(asc(exerciseEntry.order), asc(setEntry.order));
+
+  const entries = new Map<string, SessionVerdictEntry>();
+  for (const r of rows) {
+    const entry = entries.get(r.entryId) ?? {
+      entry_id: r.entryId,
+      exercise_id: r.exerciseId,
+      region_fallback: r.regionFallback,
+      raw_name: r.rawName,
+      sets: [],
+    };
+    entry.sets.push({
+      weight_kg: r.weightKg,
+      reps: r.reps,
+      set_type: r.setType === 'warmup' ? 'warmup' : 'working',
+      is_inferred: r.isInferred,
+      bodyweight_kg: r.bodyweightKg,
+      tags: asTags(r.tags),
+      drops: r.drops,
+    });
+    entries.set(r.entryId, entry);
+  }
+  return [...entries.values()];
+}
+
+/** 同一动作近 8 周、严格早于本次的 e1RM 序列；同一天多次训练取最佳 */
+async function e1rmHistory(input: {
+  user_id: string;
+  exercise_id: string;
+  before_date: string;
+  bodyweight_factor: number;
+  assumed_rpe: number | null;
+}): Promise<E1rmPoint[]> {
+  const db = getDb();
+  const from = shiftDateKey(input.before_date, -56);
+  const rows = await db
+    .select({
+      date: workoutSession.date,
+      weightKg: setEntry.weightKg,
+      reps: setEntry.reps,
+      setType: setEntry.setType,
+      isInferred: setEntry.isInferred,
+      bodyweightKg: setEntry.bodyweightKg,
+      tags: setEntry.tags,
+    })
+    .from(setEntry)
+    .innerJoin(exerciseEntry, eq(setEntry.exerciseEntryId, exerciseEntry.id))
+    .innerJoin(workoutSession, eq(exerciseEntry.sessionId, workoutSession.id))
+    .where(
+      and(
+        eq(workoutSession.userId, input.user_id),
+        eq(exerciseEntry.exerciseId, input.exercise_id),
+        gte(workoutSession.date, from),
+        lt(workoutSession.date, input.before_date),
+      ),
+    )
+    .orderBy(asc(workoutSession.date));
+
+  const byDate = new Map<string, VolumeSet[]>();
+  for (const r of rows) {
+    const bucket = byDate.get(r.date) ?? [];
+    bucket.push({
+      weight_kg: r.weightKg,
+      reps: r.reps,
+      set_type: r.setType === 'warmup' ? 'warmup' : 'working',
+      is_inferred: r.isInferred,
+      bodyweight_kg: r.bodyweightKg,
+      tags: asTags(r.tags),
+    });
+    byDate.set(r.date, bucket);
+  }
+
+  // 相对力量需要每个历史日期上的体重；用当天或之前最近一次体重
+  const weightRows = await db
+    .select({ date: bodyMetric.date, weightKg: bodyMetric.weightKg })
+    .from(bodyMetric)
+    .where(
+      and(
+        eq(bodyMetric.userId, input.user_id),
+        gte(bodyMetric.date, from),
+        lt(bodyMetric.date, input.before_date),
+      ),
+    )
+    .orderBy(asc(bodyMetric.date));
+  const weightAtOrBefore = (date: string): number | null => {
+    let found: number | null = null;
+    for (const row of weightRows) {
+      if (row.date <= date) found = row.weightKg;
+      else break;
+    }
+    return found;
+  };
+
+  const points: E1rmPoint[] = [];
+  for (const [date, sets] of byDate) {
+    const bodyweight = weightAtOrBefore(date);
+    // 老记录可能没把体重写进 set；有历史体重就补上，让自重动作也能算总负荷
+    const usableSets =
+      input.bodyweight_factor > 0 && bodyweight !== null
+        ? sets.map((set) =>
+            set.bodyweight_kg == null ? { ...set, bodyweight_kg: bodyweight } : set,
+          )
+        : sets;
+    const value = bestE1rm(usableSets, {
+      bodyweightFactor: input.bodyweight_factor,
+      assumedRpe: input.assumed_rpe,
+    });
+    if (!value) continue;
+    const setBodyweight = sets.find((set) => set.bodyweight_kg != null)?.bodyweight_kg ?? null;
+    points.push({
+      date,
+      e1rm: value.value,
+      bodyweight: bodyweight ?? setBodyweight,
+      reps: value.reps,
+      assumedRir: value.assumedRir,
+      toFailure: value.toFailure,
+    });
+  }
+  return points;
+}
+
+/**
+ * 组装一张评估卡的 v2 判定 —— 读库，但所有判断都在 `metrics/verdict.ts` 的纯函数里。
+ * 会话不存在 / 没有正式组时返回 null。
+ */
+export async function assessmentVerdictFor(input: {
+  user_id: string;
+  session_id: string;
+  session_date: string;
+  split_label: string | null;
+  /** 调用方已经算过就传进来，避免重复查一次 */
+  volume?: SessionVolume | null;
+}): Promise<AssessmentVerdict | null> {
+  const volume =
+    input.volume === undefined
+      ? await sessionVolume({ user_id: input.user_id, session_id: input.session_id })
+      : input.volume;
+  if (!volume) return null;
+
+  const entries = await loadSessionVerdictEntries(input);
+  const hard = summarizeHardSets(entries, seed());
+  if (hard.total === 0) return null;
+
+  // 动作聚合：按本次正式组数排序，取前 3 个有 e1RM 的动作
+  const byExercise = new Map<string, { label: string; hard_sets: number; sets: VolumeSet[] }>();
+  for (const entry of entries) {
+    if (!entry.exercise_id) continue;
+    const working = entry.sets.filter((set) => set.set_type === 'working').length;
+    if (working === 0) continue;
+    const bucket = byExercise.get(entry.exercise_id) ?? { label: '', hard_sets: 0, sets: [] };
+    bucket.hard_sets += working;
+    bucket.sets.push(...entry.sets);
+    if (!bucket.label) bucket.label = entry.raw_name.trim() || entry.exercise_id;
+    byExercise.set(entry.exercise_id, bucket);
+  }
+
+  // 体重优先取档案；老记录里 set 上也可能带着当时的体重
+  const bodyweight =
+    (await bodyweightOn(input.user_id, input.session_date)) ??
+    entries.flatMap((entry) => entry.sets).find((set) => set.bodyweight_kg != null)?.bodyweight_kg ??
+    null;
+  const defaultRpe = await defaultRpeFor(input.user_id);
+
+  const exercises: ExerciseVerdictInput[] = [];
+  for (const [exercise_id, bucket] of [...byExercise.entries()]
+    .sort((a, b) => b[1].hard_sets - a[1].hard_sets)
+    .slice(0, 3)) {
+    const factor = bodyweightLoadFactor(exercise_id);
+    // 老记录可能没把体重写进 set；有档案体重就补上
+    const usableSets =
+      factor > 0 && bodyweight !== null
+        ? bucket.sets.map((set) =>
+            set.bodyweight_kg == null ? { ...set, bodyweight_kg: bodyweight } : set,
+          )
+        : bucket.sets;
+    const current = bestE1rm(usableSets, { bodyweightFactor: factor, assumedRpe: defaultRpe });
+    exercises.push({
+      exercise_id,
+      label: bucket.label,
+      hard_sets: bucket.hard_sets,
+      current_e1rm: current?.value ?? null,
+      current_reps: current?.reps ?? null,
+      current_assumed_rir: current?.assumedRir ?? null,
+      current_to_failure: current?.toFailure ?? false,
+      bodyweight_factor: factor,
+      history:
+        current === null
+          ? []
+          : await e1rmHistory({
+              user_id: input.user_id,
+              exercise_id,
+              before_date: input.session_date,
+              bodyweight_factor: factor,
+              assumed_rpe: defaultRpe,
+            }),
+    });
+  }
+
+  // 上一次同 split：有效组与吨位各取一份
+  const prev = await prevSameSplitSession({
+    user_id: input.user_id,
+    split_label: input.split_label,
+    exclude_session_id: input.session_id,
+  });
+  let prevHardSets: number | null = null;
+  let prevVolume: SessionVolume | null = null;
+  if (prev) {
+    prevVolume = await sessionVolume({ user_id: input.user_id, session_id: prev.id });
+    const prevEntries = await loadSessionVerdictEntries({
+      user_id: input.user_id,
+      session_id: prev.id,
+    });
+    prevHardSets = prevEntries.length > 0 ? summarizeHardSets(prevEntries, seed()).total : null;
+  }
+
+  // 周有效组：本周（周一→训练日）与之前 4 个完整自然周
+  const monday = weekStartOf(input.session_date);
+  const currentWeek = await statsRange({ user_id: input.user_id, from: monday, to: input.session_date });
+  const prior = await statsRange({
+    user_id: input.user_id,
+    from: shiftDateKey(monday, -28),
+    to: shiftDateKey(monday, -1),
+  });
+
+  const groups: GroupVerdictInput[] = [];
+  const involved = Object.entries(hard.by_group)
+    .filter(([, sets]) => sets > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 2);
+  for (const [groupId] of involved) {
+    const group = MUSCLE_GROUPS.find((g) => g.id === groupId);
+    if (!group) continue;
+    groups.push({
+      id: group.id,
+      label: group.name_zh,
+      current: currentWeek.by_group_sets[group.id] ?? 0,
+      prior_4w_avg:
+        prior.training_days === 0 ? null : round2((prior.by_group_sets[group.id] ?? 0) / 4),
+      from: monday,
+      to: input.session_date,
+      confidence: prior.training_days >= 8 ? 'high' : prior.training_days > 0 ? 'medium' : 'low',
+    });
+  }
+
+  return buildAssessmentVerdict({
+    session: {
+      session_id: input.session_id,
+      session_date: input.session_date,
+      split_label: input.split_label,
+    },
+    hard,
+    exercises,
+    groups,
+    tonnage: {
+      current: volume.total_volume_kg,
+      baseline: prevVolume?.total_volume_kg ?? null,
+    },
+    prev_split_hard_sets: prevHardSets,
+    bodyweight,
+    default_rpe: defaultRpe,
+  });
 }

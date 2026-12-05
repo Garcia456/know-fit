@@ -1,4 +1,4 @@
-import type { VolumeHook } from '../contracts/metrics.js';
+import type { Verdict } from '../contracts/metrics.js';
 import type { AssessmentCandidate } from './types.js';
 import type { GateWindow } from './windows.js';
 
@@ -21,7 +21,8 @@ export const DRAFT_SYSTEM = [
   '你是健身教练。根据给定的训练判定和候选视频片段，写一段有出处的建议。',
   '规则：',
   '1. 输出 2–4 条 claim；至少 1 条 basis=personal_data，1–2 条 basis=source。',
-  '2. personal_data 只能复述判定里的数字，不要自己算、不要加新数字。',
+  '2. personal_data 只能复述判定 JSON 里的数字，不要自己算、不要加新数字。',
+  '2.2 如果 e1RM 信号带 assumed_rir（按用户 RPE 偏好补的次数），可以说「按你的 RPE 偏好估算」，但不要说成「已力竭」。',
   '2.1 source claim 里不要写数字；除非这个数字就原样出现在你引用的那句片段里。',
   '3. source claim 必须能被某个候选片段直接支撑；source_index 填候选编号（如 K2 就填 2）。',
   '4. 🔴 不同 source claim 必须来自不同视频；同一视频只能引用一次。',
@@ -51,9 +52,10 @@ export const NO_SOURCE_SYSTEM = [
   '1. 不要提到任何博主、视频、出处；没有来源就不许暗示有来源。',
   '2. 数字只能来自判定，不要自己算、不要编。',
   '3. 2–4 句，短、具体、不说教。',
+  '4. 如果判定里 e1RM 信号带 assumed_rir，说明「按你设置的 RPE 偏好估算」，不要当成实测。',
 ].join('\n');
 
-export function draftInput(verdict: VolumeHook, candidates: AssessmentCandidate[]): string {
+export function draftInput(verdict: Verdict, candidates: AssessmentCandidate[]): string {
   const blocks = candidates.map(
     (c, i) => `<候选 id="K${i}">${c.context_prefix}\n${c.chunk_text}</候选>`,
   );
@@ -61,7 +63,7 @@ export function draftInput(verdict: VolumeHook, candidates: AssessmentCandidate[
 }
 
 export function gateInput(
-  verdict: VolumeHook | null,
+  verdict: Verdict | null,
   claims: { claim_id: string; claim: string; candidate_id: string; windows: GateWindow[] }[],
 ): string {
   const blocks = claims.flatMap((c) => [
@@ -74,6 +76,6 @@ export function gateInput(
   return [...(verdict === null ? [] : [`判定：${JSON.stringify(verdict)}`]), ...blocks].join('\n');
 }
 
-export function noSourceInput(verdict: VolumeHook): string {
+export function noSourceInput(verdict: Verdict): string {
   return `判定：${JSON.stringify(verdict)}`;
 }

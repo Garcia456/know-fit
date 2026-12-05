@@ -17,7 +17,7 @@ import { persistWorkout } from './record.js';
 import { buildVolumeHook } from '../metrics/hook.js';
 import { computeVolume, type VolumeSet } from '../metrics/volume.js';
 import { isBodyweightExercise } from '../metrics/bodyweight.js';
-import { exerciseNames, prevSameSplitVolume, sessionVolume } from './metrics.js';
+import { exerciseNames, assessmentVerdictFor, prevSameSplitVolume, sessionVolume } from './metrics.js';
 import { bodyweightOn } from './profile.js';
 
 /** 日历与某天详情 —— 容量不落库，读时现算。 */
@@ -212,10 +212,12 @@ export async function getSessionDetail(input: {
   const volume = await sessionVolume({ user_id: input.user_id, session_id: session.id });
   if (!volume) return null;
 
-  const baseline = await prevSameSplitVolume({
+  const verdict = await assessmentVerdictFor({
     user_id: input.user_id,
+    session_id: session.id,
+    session_date: session.date,
     split_label: session.splitLabel,
-    exclude_session_id: session.id,
+    volume,
   });
 
   return {
@@ -238,11 +240,17 @@ export async function getSessionDetail(input: {
       sets: byEntry.get(entry.id) ?? [],
     })),
     volume,
-    hook: buildVolumeHook({
-      current: volume.total_volume_kg,
-      baseline,
-      split_label: session.splitLabel,
-    }),
+    hook:
+      verdict ??
+      buildVolumeHook({
+        current: volume.total_volume_kg,
+        baseline: await prevSameSplitVolume({
+          user_id: input.user_id,
+          split_label: session.splitLabel,
+          exclude_session_id: session.id,
+        }),
+        split_label: session.splitLabel,
+      }),
   };
 }
 

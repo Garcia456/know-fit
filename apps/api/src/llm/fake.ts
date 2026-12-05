@@ -57,16 +57,38 @@ function classifyIntent(input: string): Intent {
 }
 
 /** 评估提示里第一行的判定 JSON —— 替身照着它编 claim，不猜 */
-function verdictFromInput(input: string): { current: number; baseline: number | null; delta_pct: number | null } | null {
+function verdictFromInput(input: string): {
+  current: number;
+  baseline: number | null;
+  delta_pct: number | null;
+  metric: string;
+  label: string;
+} | null {
   const line = input.match(/^判定：(.+)$/m)?.[1];
   if (!line) return null;
   try {
     const v = JSON.parse(line) as Record<string, unknown>;
+    if (v.version === 2 && Array.isArray(v.signals)) {
+      const idx = typeof v.headline_signal === 'number' ? v.headline_signal : 0;
+      const signal = v.signals[idx] as Record<string, unknown> | undefined;
+      if (signal && typeof signal.current === 'number') {
+        const scope = (signal.scope ?? {}) as Record<string, unknown>;
+        return {
+          current: signal.current,
+          baseline: typeof signal.baseline === 'number' ? signal.baseline : null,
+          delta_pct: typeof signal.delta_pct === 'number' ? signal.delta_pct : null,
+          metric: typeof signal.metric === 'string' ? signal.metric : 'hard_sets',
+          label: typeof scope.label === 'string' ? scope.label : '这次',
+        };
+      }
+    }
     if (typeof v.current !== 'number') return null;
     return {
       current: v.current,
       baseline: typeof v.baseline === 'number' ? v.baseline : null,
       delta_pct: typeof v.delta_pct === 'number' ? v.delta_pct : null,
+      metric: 'tonnage',
+      label: '这次训练',
     };
   } catch {
     return null;
@@ -133,11 +155,20 @@ export function createFakeClient(): LlmClient {
         const v = verdictFromInput(input);
         if (!v) throw new Error('替身 draft_advice 找不到判定 JSON');
         const hasCandidate = /<候选 id="K0">/.test(input);
+        const change =
+          v.delta_pct === null ? '' : `，变化 ${Math.abs(v.delta_pct)}%`;
+        const personalText =
+          v.metric === 'e1rm'
+            ? `${v.label}估算 e1RM ${v.current}kg${change}`
+            : v.metric === 'weekly_sets'
+              ? `这周${v.label}累计 ${v.current} 组`
+              : v.metric === 'hard_sets'
+                ? `这次${v.label} ${v.current} 个有效组${change}`
+                : `本次训练容量 ${v.current}kg` +
+                  (v.baseline === null ? '' : `，上次同 split 是 ${v.baseline}kg`) +
+                  change;
         const personal = {
-          claim:
-            `本次训练容量 ${v.current}kg` +
-            (v.baseline === null ? '' : `，上次同 split 是 ${v.baseline}kg`) +
-            (v.delta_pct === null ? '' : `，变化 ${Math.abs(v.delta_pct)}%`),
+          claim: personalText,
           basis: 'personal_data',
           source_index: null,
         };
@@ -177,7 +208,11 @@ export function createFakeClient(): LlmClient {
 
     async generate(req: ChatRequest): Promise<string> {
       if (req.system === NO_SOURCE_SYSTEM) {
-        return '这次训练容量比上次同 split 低，先把动作质量和组数稳住，下一轮再考虑加重量。';
+        const v = verdictFromInput(req.input);
+        if (v?.metric === 'e1rm') return `${v.label}的 e1RM 先保持住，动作质量稳了再考虑加重量。`;
+        if (v?.metric === 'weekly_sets') return `${v.label}这周的组数先按当前节奏练，下一周再看变化。`;
+        if (v?.metric === 'hard_sets') return `这次${v.label}的组数先保持，动作质量稳了再考虑加量。`;
+        return '先把动作质量和组数稳住，下一轮再考虑加重量。';
       }
       if (req.system === KNOWLEDGE_NO_SOURCE_SYSTEM) {
         return '练胸可以先从卧推、上斜哑铃卧推和飞鸟入手，先把动作轨迹做稳，再逐步加重量。';

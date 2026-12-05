@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { VolumeHook } from '../contracts/metrics.js';
+import type { Verdict } from '../contracts/metrics.js';
 import { windowSpan, type GateWindow } from './windows.js';
 
 /**
@@ -65,7 +65,7 @@ export function checkGateResult(input: {
   result: { claim_id: string; candidate_id: string; supported: boolean; from_window: number; reason: string };
   claim: GateClaim;
   /** null = 知识问答：没有个人判定，只核验片段是否支撑这句话 */
-  verdict: VolumeHook | null;
+  verdict: Verdict | null;
 }): GateCheck {
   const { result, claim, verdict } = input;
   const fail = (reason: string): GateCheck => ({

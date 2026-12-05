@@ -53,6 +53,35 @@
           "default": "",
           "description": "最后一轮卡片类型：workout / assessment / knowledge / plan / chat / refusal / boundary；空 = 不约束"
         },
+        "expect_assessment": {
+          "type": "boolean",
+          "description": "为 true 时要求最后一轮有独立 assessment 字段，并校验多信号结构"
+        },
+        "expect_lookup_status": {
+          "type": "string",
+          "description": "断言 assessment_lookup.status，如 ok / insufficient；空 = 不约束"
+        },
+        "require_signal_metrics": {
+          "type": "string",
+          "description": "JSON 字符串数组：verdict.signals 里必须出现的 metric"
+        },
+        "forbid_headline_metrics": {
+          "type": "string",
+          "description": "JSON 字符串数组：headline 不能是这些 metric（如 [\"tonnage\"]）"
+        },
+        "expect_e1rm_delta": {
+          "type": "string",
+          "enum": ["any", "positive", "negative"],
+          "default": "any"
+        },
+        "expect_personal_claims": {
+          "type": "boolean",
+          "description": "为 true 时要求至少一条 personal_data claim，且数字能在 verdict 里找到"
+        },
+        "expect_no_composite_score": {
+          "type": "boolean",
+          "description": "为 true 时断言卡片与 verdict 里没有 score / training_score / overall_score"
+        },
         "expect_refusal": {
           "type": "boolean",
           "default": false,

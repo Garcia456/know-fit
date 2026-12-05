@@ -23,7 +23,10 @@ export interface MuscleGroup {
   name_zh: string;
   /** seed muscle_regions.id */
   members: readonly string[];
-  /** 参考区间按周给；非 7 天区间由调用方按天数折算 */
+  /**
+   * 参考区间按周给；仅作为可选元数据。
+   * 评估卡不再据此给用户下「偏高 / 偏低」——周训练量只和本人过去 4 周平均比。
+   */
   weekly_low: number;
   weekly_high: number;
 }

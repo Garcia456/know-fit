@@ -35,6 +35,7 @@ describe('saveProfile / getProfile', () => {
         weight_kg: 75,
         goal: '增肌+减脂',
         training_frequency: '三分化',
+        default_rpe: 8,
         training_years: 1,
         training_months: 0,
       },
@@ -46,6 +47,7 @@ describe('saveProfile / getProfile', () => {
       weight_kg: 75,
       goal: '增肌+减脂',
       training_frequency: '三分化',
+      default_rpe: 8,
       training_years: 1,
       training_months: 0,
     });
@@ -94,6 +96,7 @@ describe('saveProfile / getProfile', () => {
         weight_kg: null,
         goal: '增肌',
         training_frequency: null,
+        default_rpe: null,
         training_years: 1,
         training_months: 2,
       },
@@ -174,5 +177,44 @@ describe('saveProfile / getProfile', () => {
     });
     // 没填体重不写新行，历史仍取最近一条
     expect(read.weight_kg).toBe(76);
+  });
+
+  it('RPE 偏好：省略不改、显式 null 清空', async () => {
+    await saveProfile({
+      user_id: userId,
+      profile: {
+        height_cm: 180,
+        weight_kg: 75,
+        goal: '增肌',
+        default_rpe: 10,
+        training_years: null,
+        training_months: null,
+      },
+    });
+    // 旧客户端不传这个字段：省略不能被冲成 null
+    await saveProfile({
+      user_id: userId,
+      profile: {
+        height_cm: 180,
+        weight_kg: 75,
+        goal: '增肌',
+        training_years: null,
+        training_months: null,
+      },
+    });
+    expect((await getProfile(userId)).default_rpe).toBe(10);
+
+    await saveProfile({
+      user_id: userId,
+      profile: {
+        height_cm: 180,
+        weight_kg: 75,
+        goal: '增肌',
+        default_rpe: null,
+        training_years: null,
+        training_months: null,
+      },
+    });
+    expect((await getProfile(userId)).default_rpe).toBeNull();
   });
 });

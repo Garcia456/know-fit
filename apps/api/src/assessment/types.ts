@@ -1,4 +1,4 @@
-import type { VolumeHook } from '../contracts/metrics.js';
+import type { Verdict } from '../contracts/metrics.js';
 import type { GateWindow } from './windows.js';
 
 /** 检索到的候选 —— `chunk_text` / `windows` 只供图内使用，**出图前必须丢掉**（不是对外契约） */
@@ -29,7 +29,7 @@ export interface AssessmentTarget extends SessionRef {
   goal: string | null;
   /** 本次训练的主要部位 —— 取不到就是空数组 */
   body_parts: string[];
-  verdict: VolumeHook;
+  verdict: Verdict;
 }
 
 export type SessionLookup =
