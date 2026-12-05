@@ -15,10 +15,11 @@ export default defineConfig({
   server: {
     port: 5173,
     // 让前后端在同一个源下开发 —— 避免 CORS 从第一天就变成噪音。
-    // /api/health → http://localhost:3000/health
+    // 用 127.0.0.1 而不是 localhost：Node 可能先解析到 ::1，而 API 只监听 IPv4。
+    // /api/health → http://127.0.0.1:3000/health
     proxy: {
       '/api': {
-        target: 'http://localhost:3000',
+        target: 'http://127.0.0.1:3000',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ''),
       },

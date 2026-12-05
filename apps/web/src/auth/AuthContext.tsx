@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { getMe, postLogin, postLogout, postRegister } from '../api/client';
+import { ApiError, getMe, postLogin, postLogout, postRegister } from '../api/client';
 import type { Account } from '../api/types';
 
 type Status = 'loading' | 'anonymous' | 'authenticated';
@@ -35,17 +35,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    getMe()
-      .then(({ user: me }) => {
-        if (!alive) return;
-        setUserState(me);
-        setStatus('authenticated');
-      })
-      .catch(() => {
-        if (!alive) return;
-        setUserState(null);
-        setStatus('anonymous');
-      });
+
+    // dev 下 Vite 先于 API 就绪：/auth/me 可能先吃一个 ECONNREFUSED。
+    // 401 才代表真的没登录；网络 / 5xx 重试几次，别把「服务还没起来」误判成未登录。
+    async function loadMe() {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        try {
+          const { user: me } = await getMe();
+          if (!alive) return;
+          setUserState(me);
+          setStatus('authenticated');
+          return;
+        } catch (e) {
+          if (!alive) return;
+          if (e instanceof ApiError && e.status === 401) {
+            setUserState(null);
+            setStatus('anonymous');
+            return;
+          }
+          if (attempt < 4) {
+            await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+            continue;
+          }
+          setUserState(null);
+          setStatus('anonymous');
+          return;
+        }
+      }
+    }
+
+    void loadMe();
     return () => {
       alive = false;
     };
