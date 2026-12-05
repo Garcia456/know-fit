@@ -12,11 +12,15 @@ import {
 } from '../components/Icons';
 import { LoadError } from '../components/LoadError';
 import { OptionField } from '../components/OptionField';
+import { Tip } from '../components/Tip';
 import { TrainingField } from '../components/TrainingField';
 import { formatMd } from '../lib/format';
 import {
+  RPE_HELP,
+  RPE_OPTIONS,
   formatTraining,
   parseProfileForm,
+  parseRpe,
   toFormValues,
   totalTrainingMonths,
   validateBodyField,
@@ -32,6 +36,7 @@ const EMPTY_VALUES: ProfileFormValues = {
   weight: '',
   goal: null,
   frequency: null,
+  rpe: null,
   years: null,
   months: null,
 };
@@ -297,6 +302,31 @@ export function ProfilePage() {
                   onChange={(v) =>
                     update('frequency', (v || null) as TrainingFrequency | null)
                   }
+                />
+              </span>
+            </div>
+            <div className="set-row">
+              <span className="lbl">
+                <span className="lbl-inline">
+                  RPE 偏好
+                  <Tip text={RPE_HELP} align="end" long>
+                    <button
+                      type="button"
+                      className="lbl-info"
+                      aria-label="RPE 偏好说明"
+                      onClick={(e) => e.preventDefault()}
+                    >
+                      <InfoIcon size={15} />
+                    </button>
+                  </Tip>
+                </span>
+              </span>
+              <span className="val">
+                <OptionField
+                  label="RPE 偏好"
+                  value={values.rpe === null ? '' : String(values.rpe)}
+                  options={RPE_OPTIONS}
+                  onChange={(v) => update('rpe', parseRpe(v))}
                 />
               </span>
             </div>

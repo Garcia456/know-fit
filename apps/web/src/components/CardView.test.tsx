@@ -221,7 +221,7 @@ describe('训练 / 饮食 / 闲聊 / 拒答卡片', () => {
     expect(screen.getByText('三分化周计划')).toBeDefined();
     expect(screen.getByText('AI 编排')).toBeDefined();
     expect(screen.getByText('三分化 · 练 3 天休 1 天')).toBeDefined();
-    expect(screen.getByText('卧推')).toBeDefined();
+    expect(screen.getAllByText('卧推').length).toBeGreaterThan(0);
     expect(screen.getByText('第1天')).toBeDefined();
     expect(screen.getByText('第2天')).toBeDefined();
     expect(screen.getByText('高位下拉')).toBeDefined();
@@ -339,5 +339,82 @@ describe('评估卡片的有源 / 无源区分', () => {
     expect(screen.getByText('知识库里没有找到可直接支撑的博主原话。')).toBeDefined();
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.getAllByText(/由 AI 通用知识生成/).length).toBe(2);
+  });
+});
+const v2Assessment: AssessmentCard = {
+  ...baseAssessment,
+  verdict: {
+    version: 2,
+    metric: 'multi',
+    headline_signal: 0,
+    signals: [
+      {
+        metric: 'e1rm',
+        scope: { kind: 'exercise', id: 'bench', label: '卧推', from: '2026-11-25', to: '2026-12-02' },
+        current: 91.83,
+        baseline: 88.67,
+        baseline_kind: 'prev_same_exercise',
+        delta: 3.16,
+        delta_pct: 3.56,
+        reference: null,
+        status: 'above',
+        confidence: 'high',
+      },
+      {
+        metric: 'relative_strength',
+        scope: { kind: 'exercise', id: 'bench', label: '卧推', from: '2026-11-25', to: '2026-12-02' },
+        current: 1.15,
+        baseline: 1.11,
+        baseline_kind: 'prev_same_exercise',
+        delta: 0.04,
+        delta_pct: 3.6,
+        reference: null,
+        status: 'above',
+        confidence: 'high',
+      },
+      {
+        metric: 'weekly_sets',
+        scope: { kind: 'group', id: 'chest', label: '胸', from: '2026-12-01', to: '2026-12-02' },
+        current: 8,
+        baseline: 6,
+        baseline_kind: 'rolling_4w',
+        delta: 2,
+        delta_pct: 33.33,
+        reference: null,
+        status: 'above',
+        confidence: 'medium',
+      },
+    ],
+    coverage: {
+      working_sets: 8,
+      warmup_sets: 2,
+      inferred_sets: 1,
+      unclassified_sets: 0,
+      recognized_ratio: 1,
+      missing: ['split_label'],
+    },
+    scope: { split_label: null },
+    current: 91.83,
+    baseline: 88.67,
+    delta_pct: 3.56,
+    baseline_kind: 'prev_same_exercise',
+  },
+  advice: '卧推 e1RM 比上次高，先保持动作质量。',
+  advice_claims: [{ claim: '卧推 e1RM 91.83kg', basis: 'personal_data', citation_id: null }],
+  has_source: false,
+  citations: [],
+};
+
+describe('评估卡片 v2 多信号', () => {
+  it('headline 用 e1RM 措辞，信号行展示周组数与本人 4 周均值', () => {
+    render(<AssessmentCardView card={v2Assessment} />);
+    expect(screen.getByText(/卧推估算 e1RM 91.8 kg/)).toBeDefined();
+    expect(screen.getAllByText('卧推').length).toBeGreaterThan(0);
+    expect(screen.getByText('胸')).toBeDefined();
+    expect(screen.getByText('8 加权组')).toBeDefined();
+    expect(screen.getByText('1.15×')).toBeDefined();
+    expect(screen.getByText('高于 4 周均值')).toBeDefined();
+    expect(screen.getByText(/8 个正式组/)).toBeDefined();
+    expect(screen.getByText(/1 组为系统推测/)).toBeDefined();
   });
 });

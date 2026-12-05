@@ -9,6 +9,7 @@ const emptyProfile: Profile = {
   weight_date: null,
   goal: null,
   training_frequency: null,
+  default_rpe: null,
   training_years: null,
   training_months: null,
   updated_at: '2026-10-26T00:00:00.000Z',
@@ -64,6 +65,7 @@ describe('个人信息页', () => {
               weight_kg: 75,
               goal: '增肌',
               training_frequency: null,
+              default_rpe: null,
               training_years: null,
               training_months: null,
             }),
@@ -174,6 +176,7 @@ describe('个人信息页', () => {
               weight_kg: null,
               goal: null,
               training_frequency: null,
+              default_rpe: null,
               training_years: 2,
               training_months: 3,
             }),
@@ -204,6 +207,7 @@ describe('个人信息页', () => {
               weight_kg: null,
               goal: null,
               training_frequency: '五分化',
+              default_rpe: null,
               training_years: null,
               training_months: null,
             }),
@@ -250,5 +254,46 @@ describe('个人信息页', () => {
       '/api/profile',
       expect.objectContaining({ method: 'PUT' }),
     );
+  });
+
+  it('RPE 偏好：选项主标签说明「还能多做几次」，选完自动保存', async () => {
+    const fetchMock = stubFetch({ ok: true, body: { ...emptyProfile, default_rpe: 8 } });
+    render(<ProfilePage />);
+
+    fireEvent.click(await screen.findByLabelText('RPE 偏好'));
+    expect(await screen.findByRole('option', { name: /RPE 8 · 通常还能多做 2 次/ })).toBeDefined();
+    fireEvent.click(screen.getByRole('option', { name: /RPE 8 · 通常还能多做 2 次/ }));
+
+    await waitFor(
+      () =>
+        expect(fetchMock).toHaveBeenCalledWith(
+          '/api/profile',
+          expect.objectContaining({
+            method: 'PUT',
+            body: JSON.stringify({
+              height_cm: null,
+              weight_kg: null,
+              goal: null,
+              training_frequency: null,
+              default_rpe: 8,
+              training_years: null,
+              training_months: null,
+            }),
+          }),
+        ),
+      { timeout: 3000 },
+    );
+    expect(await screen.findByText(/RPE 8 · 通常还能多做 2 次/)).toBeDefined();
+  });
+
+  it('RPE 信息图标：键盘聚焦时显示解释', async () => {
+    stubFetch({ ok: true, body: emptyProfile });
+    render(<ProfilePage />);
+
+    const info = await screen.findByRole('button', { name: 'RPE 偏好说明' });
+    fireEvent.focus(info);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip.textContent).toContain('10 就是力竭');
+    expect(tooltip.textContent).toContain('还能多做 2 次');
   });
 });

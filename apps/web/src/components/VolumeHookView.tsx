@@ -1,8 +1,8 @@
-import type { VolumeHook } from '../api/types';
+import type { Verdict } from '../api/types';
 import { verdictSentence } from '../lib/verdict';
 
 interface Props {
-  hook: VolumeHook;
+  hook: Verdict;
   onAssess?: () => void;
   assessing?: boolean;
 }
