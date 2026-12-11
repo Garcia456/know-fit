@@ -1,4 +1,4 @@
-import { and, eq, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, notInArray, or, sql } from 'drizzle-orm';
 import { knowledgeChunk, knowledgeSource } from '../db/schema.js';
 import { TranscriptSegmentSchema } from '../kb/types.js';
 import { getDb } from './pool.js';
@@ -160,4 +160,203 @@ export async function deleteChunksForSource(sourceId: string): Promise<number> {
     .where(eq(knowledgeChunk.sourceId, sourceId))
     .returning({ id: knowledgeChunk.id });
   return rows.length;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+export interface McpSearchChunkRow {
+  chunk_id: string;
+  source_id: string;
+  creator: string;
+  title: string;
+  original_url: string;
+  start_ts: number;
+  end_ts: number;
+  context_prefix: string;
+  text: string;
+  similarity: number;
+}
+
+export async function searchKnowledgeChunks(input: {
+  vector: number[];
+  embeddingModel: string;
+  topK: number;
+  minSimilarity?: number;
+  creator?: string;
+  exerciseTags?: string[];
+}): Promise<McpSearchChunkRow[]> {
+  const vec = sql`${JSON.stringify(input.vector)}::vector`;
+  const distance = sql`${knowledgeChunk.embedding} <=> ${vec}`;
+  const conditions = [
+    eq(knowledgeSource.isIndexable, true),
+    eq(knowledgeSource.complianceStatus, 'ok'),
+    eq(knowledgeChunk.embeddingModel, input.embeddingModel),
+  ];
+
+  if (input.minSimilarity !== undefined && input.minSimilarity > -1) {
+    conditions.push(sql`1 - (${distance}) >= ${input.minSimilarity}`);
+  }
+  if (input.creator) {
+    conditions.push(ilike(knowledgeSource.creator, `%${escapeLike(input.creator)}%`));
+  }
+  if (input.exerciseTags && input.exerciseTags.length > 0) {
+    const tagList = sql.join(
+      input.exerciseTags.map((tag) => sql`${tag}`),
+      sql`, `,
+    );
+    conditions.push(sql`${knowledgeChunk.exerciseTags} && ARRAY[${tagList}]::text[]`);
+  }
+
+  const rows = await getDb()
+    .select({
+      chunk_id: knowledgeChunk.id,
+      source_id: knowledgeSource.id,
+      creator: knowledgeSource.creator,
+      title: knowledgeSource.title,
+      original_url: knowledgeSource.originalUrl,
+      start_ts: knowledgeChunk.startTs,
+      end_ts: knowledgeChunk.endTs,
+      context_prefix: knowledgeChunk.contextPrefix,
+      text: knowledgeChunk.text,
+      similarity: sql<number>`1 - (${distance})`.as('similarity'),
+    })
+    .from(knowledgeChunk)
+    .innerJoin(knowledgeSource, eq(knowledgeChunk.sourceId, knowledgeSource.id))
+    .where(and(...conditions))
+    .orderBy(distance)
+    .limit(input.topK);
+
+  return rows.map((row) => ({
+    ...row,
+    similarity: Number(row.similarity),
+  }));
+}
+
+export interface McpSourceChunkRow {
+  chunk_id: string;
+  chunk_index: number;
+  start_ts: number;
+  end_ts: number;
+  context_prefix: string;
+  text: string;
+}
+
+export interface McpSourceWithChunks {
+  source_id: string;
+  creator: string;
+  title: string;
+  original_url: string;
+  chunks: McpSourceChunkRow[];
+}
+
+export async function loadSourceWithChunks(sourceId: string): Promise<McpSourceWithChunks | null> {
+  if (!UUID_RE.test(sourceId)) return null;
+
+  const db = getDb();
+  const sources = await db
+    .select({
+      source_id: knowledgeSource.id,
+      creator: knowledgeSource.creator,
+      title: knowledgeSource.title,
+      original_url: knowledgeSource.originalUrl,
+    })
+    .from(knowledgeSource)
+    .where(
+      and(
+        eq(knowledgeSource.id, sourceId),
+        eq(knowledgeSource.isIndexable, true),
+        eq(knowledgeSource.complianceStatus, 'ok'),
+      ),
+    )
+    .limit(1);
+
+  const source = sources[0];
+  if (!source) return null;
+
+  const chunks = await db
+    .select({
+      chunk_id: knowledgeChunk.id,
+      chunk_index: knowledgeChunk.chunkIndex,
+      start_ts: knowledgeChunk.startTs,
+      end_ts: knowledgeChunk.endTs,
+      context_prefix: knowledgeChunk.contextPrefix,
+      text: knowledgeChunk.text,
+    })
+    .from(knowledgeChunk)
+    .where(eq(knowledgeChunk.sourceId, sourceId))
+    .orderBy(asc(knowledgeChunk.startTs), asc(knowledgeChunk.chunkIndex));
+
+  return {
+    ...source,
+    chunks,
+  };
+}
+
+export interface McpKnowledgeSourceSummary {
+  source_id: string;
+  creator: string;
+  title: string;
+  original_url: string;
+  chunk_count: number;
+}
+
+export async function listIndexableSources(input: {
+  query?: string;
+  creator?: string;
+  limit: number;
+  offset: number;
+}): Promise<{ total: number; items: McpKnowledgeSourceSummary[] }> {
+  const db = getDb();
+  const conditions = [
+    eq(knowledgeSource.isIndexable, true),
+    eq(knowledgeSource.complianceStatus, 'ok'),
+  ];
+
+  if (input.creator) {
+    conditions.push(ilike(knowledgeSource.creator, `%${escapeLike(input.creator)}%`));
+  }
+  if (input.query) {
+    const pattern = `%${escapeLike(input.query)}%`;
+    const matched = or(
+      ilike(knowledgeSource.title, pattern),
+      ilike(knowledgeSource.creator, pattern),
+      ilike(knowledgeSource.topicDomain, pattern),
+    );
+    if (matched) conditions.push(matched);
+  }
+
+  const whereClause = and(...conditions);
+
+  const [countRow] = await db
+    .select({ total: count() })
+    .from(knowledgeSource)
+    .where(whereClause);
+
+  const rows = await db
+    .select({
+      source_id: knowledgeSource.id,
+      creator: knowledgeSource.creator,
+      title: knowledgeSource.title,
+      original_url: knowledgeSource.originalUrl,
+      chunk_count: count(knowledgeChunk.id),
+    })
+    .from(knowledgeSource)
+    .leftJoin(knowledgeChunk, eq(knowledgeChunk.sourceId, knowledgeSource.id))
+    .where(whereClause)
+    .groupBy(knowledgeSource.id)
+    .orderBy(desc(knowledgeSource.createdAt), asc(knowledgeSource.id))
+    .limit(input.limit)
+    .offset(input.offset);
+
+  return {
+    total: Number(countRow?.total ?? 0),
+    items: rows.map((row) => ({
+      ...row,
+      chunk_count: Number(row.chunk_count),
+    })),
+  };
 }
