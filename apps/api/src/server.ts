@@ -9,6 +9,7 @@ import { assessmentRoutes } from './routes/assessments.js';
 import { authRoutes } from './routes/auth.js';
 import { conversationRoutes } from './routes/conversations.js';
 import { healthRoutes } from './routes/health.js';
+import { mcpRoutes, type McpRouteOptions } from './routes/mcp.js';
 import { metricsRoutes } from './routes/metrics.js';
 import { nudgeRoutes } from './routes/nudges.js';
 import { profileRoutes } from './routes/profile.js';
@@ -40,7 +41,11 @@ async function refreshGuardWindows(app: FastifyInstance): Promise<void> {
   }
 }
 
-export async function buildServer() {
+export interface BuildServerOptions {
+  mcp?: McpRouteOptions;
+}
+
+export async function buildServer(options: BuildServerOptions = {}) {
   const app = Fastify({
     logger: { level: process.env.LOG_LEVEL ?? 'info' },
     trustProxy: trustProxyEnabled(),
@@ -89,6 +94,9 @@ export async function buildServer() {
   app.addHook('onClose', async () => clearInterval(timer));
 
   app.addHook('onSend', async (request, reply, payload) => {
+    const path = request.url.split('?')[0] ?? '/';
+    if (path === '/mcp') return payload;
+
     const contentType = reply.getHeader('content-type');
     if (typeof contentType !== 'string' || !contentType.includes('application/json')) return payload;
     if (typeof payload !== 'string') return payload;
@@ -105,7 +113,7 @@ export async function buildServer() {
 
     // 只记路由与哈希前缀，不记原文
     app.log.error({ route: request.url, rc_prefix: verdict.prefix }, 'R-C 拦截：响应疑似含知识片全文');
-    await reply.code(500).type('application/json');
+    reply.code(500).type('application/json');
     return JSON.stringify({ error: 'response_guard' });
   });
 
@@ -119,6 +127,7 @@ export async function buildServer() {
   await app.register(sessionRoutes);
   await app.register(profileRoutes);
   await app.register(nudgeRoutes);
+  await app.register(mcpRoutes, options.mcp ?? {});
   return app;
 }
 
