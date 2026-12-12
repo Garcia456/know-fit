@@ -1,5 +1,5 @@
 import { AnimatePresence, m, useReducedMotion } from 'motion/react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { focusables, lockAppRoot, trapTab } from '../lib/dialogFocus';
 import { useBackLayer } from '../lib/backLayer';
@@ -100,7 +100,7 @@ export function Modal({ open, title, onClose, children, returnFocus, busy = fals
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: reduced ? 0 : duration.base }}
-          onMouseDown={(event) => {
+          onMouseDown={(event: ReactMouseEvent<HTMLDivElement>) => {
             if (event.target === event.currentTarget) onCloseRef.current();
           }}
         >
