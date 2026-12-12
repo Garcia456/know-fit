@@ -258,6 +258,14 @@ if [ "$FAILED" -eq 0 ]; then
     hint "0004 迁移跑了吗？pnpm db:migrate"
   fi
 
+  # 用量埋点：真发一轮知识问答，再裸 SQL 验四张表（走替身，不联网）。
+  if pnpm usage:check; then
+    ok "用量埋点通过"
+  else
+    bad "用量埋点失败"
+    hint "0023 迁移跑了吗？pnpm db:migrate"
+  fi
+
   # 走替身 embedding / rerank / LLM：不联网。
   if pnpm rag:check; then
     ok "检索与引用通过"
