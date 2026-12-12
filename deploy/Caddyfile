@@ -4,6 +4,11 @@
 {$APP_SITE_ADDR:http://:80} {
 	encode zstd gzip
 
+	# /mcp → API 的 /mcp（直通，不改写路径）
+	handle /mcp {
+		reverse_proxy api:3000
+	}
+
 	# /api/xxx → API 的 /xxx（与 Vite dev 代理同一套重写）
 	handle_path /api/* {
 		reverse_proxy api:3000
