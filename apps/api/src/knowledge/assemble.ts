@@ -14,6 +14,8 @@ import type { AssessmentCandidate } from '../assessment/types.js';
 export interface AssembledKnowledge {
   knowledgeClaims: KnowledgeClaim[];
   citations: Citation[];
+  /** 内部埋点用：被引用候选的 chunk id；不进对外契约 */
+  citedChunkIds: string[];
 }
 
 interface CheckLike {
@@ -38,6 +40,7 @@ export function assembleKnowledge(input: {
 
   const knowledgeClaims: KnowledgeClaim[] = [];
   const citations: Citation[] = [];
+  const citedChunkIds: string[] = [];
   const usedSources = new Set<string>();
   const usedUrls = new Set<string>();
 
@@ -65,9 +68,10 @@ export function assembleKnowledge(input: {
       short_quote: check.quote,
     });
     knowledgeClaims.push({ claim: claim.claim.trim(), citation_id });
+    citedChunkIds.push(candidate.chunk_id);
   }
 
   // 一条都不剩 → 调用方降级无源
   if (knowledgeClaims.length === 0) return null;
-  return { knowledgeClaims, citations };
+  return { knowledgeClaims, citations, citedChunkIds };
 }

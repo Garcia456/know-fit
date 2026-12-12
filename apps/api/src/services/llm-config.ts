@@ -6,6 +6,7 @@ import { LlmConfigError } from '../llm/errors.js';
 import { createLlmClient } from '../llm/index.js';
 import { createOpenAiClient } from '../llm/openai.js';
 import { DEEPSEEK_BASE_URL, DEEPSEEK_MODELS, isDeepSeekModel } from '../llm/providers.js';
+import type { UsageRecorder } from '../llm/usage.js';
 import { SecretBoxError, openSecret, sealSecret } from '../security/secret-box.js';
 import { getDb } from './pool.js';
 import { FREE_TURNS_LIMIT } from './quota.js';
@@ -24,7 +25,10 @@ export interface ResolvedLlm {
   byo: boolean;
 }
 
-export async function resolveLlmForUser(userId: string): Promise<ResolvedLlm> {
+export async function resolveLlmForUser(
+  userId: string,
+  options: { usage?: UsageRecorder } = {},
+): Promise<ResolvedLlm> {
   const rows = await getDb()
     .select({
       model: userLlmConfig.model,
@@ -33,7 +37,7 @@ export async function resolveLlmForUser(userId: string): Promise<ResolvedLlm> {
     .from(userLlmConfig)
     .where(eq(userLlmConfig.userId, userId));
   const row = rows[0];
-  if (!row) return { llm: createLlmClient(), byo: false };
+  if (!row) return { llm: createLlmClient(undefined, { usage: options.usage }), byo: false };
 
   let apiKey: string;
   try {
@@ -52,6 +56,7 @@ export async function resolveLlmForUser(userId: string): Promise<ResolvedLlm> {
     model: row.model,
     method: 'jsonMode',
     profile: 'deepseek',
+    usage: options.usage,
   });
   return { llm: withUpstreamErrors(client), byo: true };
 }

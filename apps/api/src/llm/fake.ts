@@ -3,6 +3,7 @@ import { classifyClaimType } from '../kb/claimJudge.js';
 import { NO_SOURCE_SYSTEM } from '../assessment/prompts.js';
 import { KNOWLEDGE_NO_SOURCE_SYSTEM } from '../knowledge/prompts.js';
 import type { ChatRequest, LlmClient } from './client.js';
+import { llmEntry, type UsageRecorder } from './usage.js';
 import type { Intent } from '../contracts/extraction.js';
 
 /** 闸② 替身看到这段就判不支撑 —— check-dev 靠它造「有候选但核验不过」 */
@@ -110,7 +111,8 @@ function gateFixture(input: string): { results: unknown[] } {
   return { results };
 }
 
-export function createFakeClient(): LlmClient {
+export function createFakeClient(options: { usage?: UsageRecorder } = {}): LlmClient {
+  const usage = options.usage;
   return {
     model: 'fake-llm',
     async structured(req) {
@@ -203,10 +205,14 @@ export function createFakeClient(): LlmClient {
       }
 
       // 用调用方的 schema 校验：替身也必须守契约
-      return req.schema.parse(raw);
+      const parsed = req.schema.parse(raw);
+      // 替身没有真实 token：记一条 null —— CI 验的是「管道接上了」，不是金额
+      usage?.record(llmEntry({ label: req.name, model: 'fake-llm', usage_metadata: null }));
+      return parsed;
     },
 
     async generate(req: ChatRequest): Promise<string> {
+      usage?.record(llmEntry({ label: 'generate', model: 'fake-llm', usage_metadata: null }));
       if (req.system === NO_SOURCE_SYSTEM) {
         const v = verdictFromInput(req.input);
         if (v?.metric === 'e1rm') return `${v.label}的 e1RM 先保持住，动作质量稳了再考虑加重量。`;

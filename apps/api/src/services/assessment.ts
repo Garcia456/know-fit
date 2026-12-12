@@ -14,7 +14,7 @@ import {
   buildAssessmentGraph,
 } from '../graph/assessment.js';
 import type { AssessmentRepo, PersistAssessmentInput, RetrieveResult } from '../assessment/repo.js';
-import { ragConfig } from '../assessment/types.js';
+import { ragConfig, type AssessmentCandidate } from '../assessment/types.js';
 import { createEmbeddingClient, type EmbeddingClient } from '../kb/embedding.js';
 import { visiblePlatformsFor } from './knowledge-access.js';
 import { createRerankClient, type RerankClient } from '../kb/rerank.js';
@@ -22,11 +22,13 @@ import { assessment, citation, knowledgeChunk, knowledgeSource, userProfile, wor
 import { createLlmClient } from '../llm/index.js';
 import { rethrowIfLlmConfig } from '../llm/errors.js';
 import { bindSignal, type LlmClient } from '../llm/client.js';
+import type { UsageRecorder } from '../llm/usage.js';
 import { topBodyParts } from '../assessment/bodyParts.js';
 import { selectWithSourceQuota } from '../assessment/select.js';
 import { buildGateWindows } from '../assessment/windows.js';
 import { assessmentVerdictFor, muscleRegions, sessionVolume } from './metrics.js';
 import { getDb } from './pool.js';
+import type { RetrievalLogger, RetrievalSurface } from './retrieval-store.js';
 
 /**
  * 评估链路的服务层 —— 图只认 `AssessmentRepo`，落库 / 检索都在这里。
@@ -40,6 +42,10 @@ export const HOOK_IDEMPOTENCY_MS = 10 * 60 * 1000;
 export interface AssessmentRepoOptions {
   embedder: EmbeddingClient;
   reranker: RerankClient;
+  /** 检索漏斗埋点；不传就不落库（eval / 测试走这条） */
+  retrieval?: RetrievalLogger;
+  /** 检索来源：评估链路固定 assessment，知识问答由调用方传 chat / plan */
+  surface?: RetrievalSurface;
 }
 
 async function loadGoal(userId: string): Promise<string | null> {
@@ -51,12 +57,57 @@ async function loadGoal(userId: string): Promise<string | null> {
   return rows[0]?.goal ?? null;
 }
 
-export function createAssessmentRepo({ embedder, reranker }: AssessmentRepoOptions): AssessmentRepo {
+export function createAssessmentRepo({
+  embedder,
+  reranker,
+  retrieval,
+  surface = 'assessment',
+}: AssessmentRepoOptions): AssessmentRepo {
   const meta = {
     embedding_model: embedder.model,
     rerank_model: reranker.model,
     rerank_degraded: false,
   };
+
+  /**
+   * 写检索漏斗：recalled 是向量召回全集，ranked 是重排顺序，selected 是配额后的 topN。
+   * logger 内部吞掉写入失败，这里只负责把三份顺序对齐。
+   */
+  async function logRetrieval(input: {
+    user_id: string;
+    query: string;
+    recalled: AssessmentCandidate[];
+    ranked: AssessmentCandidate[];
+    selected: Set<string>;
+    knowledgeDisabled?: boolean;
+    degraded?: boolean;
+  }): Promise<void> {
+    if (!retrieval) return;
+    const rankedByChunk = new Map(
+      input.ranked.map((candidate, i) => [candidate.chunk_id, { score: candidate.rerank_score, rank: i }]),
+    );
+    await retrieval.run({
+      user_id: input.user_id,
+      surface,
+      query: input.query,
+      embedding_model: embedder.model,
+      rerank_model: reranker.model,
+      rerank_degraded: input.degraded ?? meta.rerank_degraded,
+      knowledge_disabled: input.knowledgeDisabled ?? false,
+      candidates: input.recalled.map((candidate, i) => {
+        const ranked = rankedByChunk.get(candidate.chunk_id);
+        return {
+          chunk_id: candidate.chunk_id,
+          source_id: candidate.source_id,
+          similarity: candidate.similarity,
+          rerank_score: ranked?.score ?? candidate.rerank_score,
+          vector_rank: i,
+          rerank_rank: ranked?.rank ?? null,
+          selected: input.selected.has(candidate.chunk_id),
+        };
+      }),
+    });
+  }
 
   return {
     async resolveSession({ user_id, related_record_id }) {
@@ -125,6 +176,14 @@ export function createAssessmentRepo({ embedder, reranker }: AssessmentRepoOptio
       }
       // 没有授权平台 = 知识库对该用户关闭：不 embedding、不查库
       if (platforms.length === 0) {
+        await logRetrieval({
+          user_id,
+          query,
+          recalled: [],
+          ranked: [],
+          selected: new Set(),
+          knowledgeDisabled: true,
+        });
         return {
           status: 'ok',
           candidates: [],
@@ -209,7 +268,10 @@ export function createAssessmentRepo({ embedder, reranker }: AssessmentRepoOptio
           }),
         };
       });
-      if (candidates.length === 0) return { status: 'ok', candidates: [], meta };
+      if (candidates.length === 0) {
+        await logRetrieval({ user_id, query, recalled: [], ranked: [], selected: new Set() });
+        return { status: 'ok', candidates: [], meta };
+      }
 
       try {
         const fetchN = Math.max(cfg.rerankFetchN, cfg.topN);
@@ -223,14 +285,30 @@ export function createAssessmentRepo({ embedder, reranker }: AssessmentRepoOptio
           return found ? [{ ...found, rerank_score: h.score }] : [];
         });
         if (ranked.length === 0) {
+          const fallback = candidates.slice(0, cfg.topN);
+          await logRetrieval({
+            user_id,
+            query,
+            recalled: candidates,
+            ranked: fallback,
+            selected: new Set(fallback.map((c) => c.chunk_id)),
+            degraded: true,
+          });
           return {
             status: 'ok',
-            candidates: candidates.slice(0, cfg.topN),
+            candidates: fallback,
             meta: { ...meta, rerank_degraded: true, rerank_error: 'rerank returned no hits' },
           };
         }
         const cap = max_per_source ?? cfg.maxPerSource;
         const selected = selectWithSourceQuota(ranked, { topN: cfg.topN, maxPerSource: cap });
+        await logRetrieval({
+          user_id,
+          query,
+          recalled: candidates,
+          ranked,
+          selected: new Set(selected.picked.map((c) => c.chunk_id)),
+        });
         return {
           status: 'ok',
           candidates: selected.picked,
@@ -246,9 +324,18 @@ export function createAssessmentRepo({ embedder, reranker }: AssessmentRepoOptio
         // 重排挂了不降级为无源：向量顺序继续走闸②，只是召回质量降级
         const reason = (e as Error).message.slice(0, 200);
         console.warn(`[rag] 重排降级：${reason}`);
+        const fallback = candidates.slice(0, cfg.topN);
+        await logRetrieval({
+          user_id,
+          query,
+          recalled: candidates,
+          ranked: fallback,
+          selected: new Set(fallback.map((c) => c.chunk_id)),
+          degraded: true,
+        });
         return {
           status: 'ok',
-          candidates: candidates.slice(0, cfg.topN),
+          candidates: fallback,
           meta: { ...meta, rerank_degraded: true, rerank_error: reason },
         };
       }
@@ -387,10 +474,15 @@ export async function retrieveKnowledge(input: {
   user_id: string;
   query: string;
   max_per_source?: number;
+  /** 检索埋点；不传就不落库 */
+  retrieval?: RetrievalLogger;
+  surface?: RetrievalSurface;
 }): Promise<RetrieveResult> {
   return createAssessmentRepo({
     embedder: createEmbeddingClient(),
     reranker: createRerankClient(),
+    retrieval: input.retrieval,
+    surface: input.surface,
   }).retrieve(input);
 }
 
@@ -403,6 +495,10 @@ export interface AssessRecordInput {
 export interface AssessDeps {
   /** 本次请求用的模型客户端；不传就按服务端配置新建一个 */
   llm?: LlmClient;
+  /** 用量打点；不传就不打点（用它与 embedding / rerank 客户端共享同一份记录） */
+  usage?: UsageRecorder;
+  /** 检索漏斗埋点；不传就不落库 */
+  retrieval?: RetrievalLogger;
 }
 
 export interface AssessActionResult {
@@ -457,7 +553,12 @@ export async function assessRecord(
       buildAssessmentGraph({
         // 图按请求建：signal 不同，不能缓存
         llm: bindSignal(deps.llm ?? createLlmClient(), signal),
-        repo: createAssessmentRepo({ embedder: createEmbeddingClient(), reranker: createRerankClient() }),
+        repo: createAssessmentRepo({
+          embedder: createEmbeddingClient(undefined, { usage: deps.usage }),
+          reranker: createRerankClient(undefined, { usage: deps.usage }),
+          retrieval: deps.retrieval,
+          surface: 'assessment',
+        }),
         now: () => new Date(),
       }).invoke({
         user_id: input.user_id,

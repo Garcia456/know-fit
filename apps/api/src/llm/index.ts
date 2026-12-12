@@ -15,7 +15,7 @@ export function createLlmClient(
   provider: LlmProvider = resolveProvider(),
   options: OpenAiClientOptions = {},
 ): LlmClient {
-  return provider === 'openai' ? createOpenAiClient(options) : createFakeClient();
+  return provider === 'openai' ? createOpenAiClient(options) : createFakeClient(options);
 }
 
 export type { ChatRequest, LlmClient, StructuredRequest } from './client.js';
