@@ -6,6 +6,8 @@ import { DeadlineExceededError } from '../services/assessment.js';
 import { resolveLlmForUser } from '../services/llm-config.js';
 import { consumeTurn } from '../services/quota.js';
 import { handleTurn } from '../services/turn.js';
+import { createUsageRecorder } from '../llm/usage.js';
+import { startTrace } from '../services/usage-store.js';
 
 /**
  * `POST /turns` —— 一轮对话录入。
@@ -25,7 +27,8 @@ export async function turnRoutes(app: FastifyInstance): Promise<void> {
 
     try {
       // 先解析模型：自带 Key 的用户不扣额度；Key 本身有问题时也不算用掉一次
-      const { llm, byo } = await resolveLlmForUser(request.userId);
+      const usage = createUsageRecorder();
+      const { llm, byo } = await resolveLlmForUser(request.userId, { usage });
 
       if (!byo) {
         // 资格闸门在入口：合法请求先扣 1 次；扣不到就按原因拒绝。
@@ -46,13 +49,20 @@ export async function turnRoutes(app: FastifyInstance): Promise<void> {
         }
       }
 
+      const trace = startTrace({
+        user_id: request.userId,
+        key_source: byo ? 'user' : 'platform',
+        surface: 'turn',
+        recorder: usage,
+      });
+
       return await handleTurn(
         {
           message: parsed.data.message,
           user_id: request.userId,
           conversation_id: parsed.data.conversation_id ?? null,
         },
-        { llm },
+        { llm, trace },
       );
     } catch (e) {
       if (e instanceof LlmConfigError) {

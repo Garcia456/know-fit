@@ -4,6 +4,8 @@ import { LlmConfigError, llmConfigErrorResponse } from '../llm/errors.js';
 import { assessRecord } from '../services/assessment.js';
 import { resolveLlmForUser } from '../services/llm-config.js';
 import { entitlementFor } from '../services/quota.js';
+import { createUsageRecorder } from '../llm/usage.js';
+import { startTrace } from '../services/usage-store.js';
 
 /**
  * `POST /assessments` —— 评估的两个入口（显式 / 钩子）。
@@ -30,7 +32,8 @@ export async function assessmentRoutes(app: FastifyInstance): Promise<void> {
     }
 
     try {
-      const { llm, byo } = await resolveLlmForUser(request.userId);
+      const usage = createUsageRecorder();
+      const { llm, byo } = await resolveLlmForUser(request.userId, { usage });
 
       // 评估跟随一轮对话，不再扣额度；但没资格的人也不该白拿模型调用。
       if (!byo) {
@@ -51,26 +54,41 @@ export async function assessmentRoutes(app: FastifyInstance): Promise<void> {
         }
       }
 
-      const result = await assessRecord(
-        {
-          user_id: request.userId,
-          related_record_id: relatedRecordId,
-          trigger,
-        },
-        { llm },
-      );
+      const trace = startTrace({
+        user_id: request.userId,
+        key_source: byo ? 'user' : 'platform',
+        surface: 'assessment',
+        recorder: usage,
+      });
 
-      if (result.lookup_status === 'not_found') {
+      let response: AssessmentResponse;
+      try {
+        const result = await assessRecord(
+          {
+            user_id: request.userId,
+            related_record_id: relatedRecordId,
+            trigger,
+          },
+          { llm, usage, retrieval: trace.retrieval },
+        );
+        response = {
+          card: result.card,
+          notices: result.notices,
+          lookup_status: result.lookup_status,
+          missing: result.missing,
+        };
+      } catch (e) {
+        await trace.finish(null).catch(() => undefined);
+        throw e;
+      }
+      await trace.finish(response).catch(() => undefined);
+
+      if (response.lookup_status === 'not_found') {
         await reply.code(404).send({ error: '没有这条训练记录' });
         return undefined;
       }
 
-      return {
-        card: result.card,
-        notices: result.notices,
-        lookup_status: result.lookup_status,
-        missing: result.missing,
-      };
+      return response;
     } catch (e) {
       if (e instanceof LlmConfigError) {
         const mapped = llmConfigErrorResponse(e);

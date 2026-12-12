@@ -24,6 +24,7 @@ import { ageFromBirthday, getUser } from './auth.js';
 import { bodyweightOn, getProfile, saveWeight } from './profile.js';
 import { volumeHookFor } from './metrics.js';
 import { pendingContextForExtraction, rememberMention } from './pending-record.js';
+import type { TraceKnowledge, UsageTrace } from './usage-store.js';
 
 /**
  * 一轮对话的入口 —— 路由只调它，它来组装图与依赖。
@@ -40,6 +41,8 @@ export interface TurnDeps {
   llm?: LlmClient;
   /** 全链路上限；测试里可调小 */
   deadlineMs?: number;
+  /** 用量埋点；不传就不落库（测试与脚本走这条） */
+  trace?: UsageTrace;
 }
 
 /** 一轮对话的全链路上限（意图 / 抽取 / 知识 / 计划 / 评估都算在内） */
@@ -52,16 +55,33 @@ const UNDER_14_REPLY = '这个我暂时不能展开，先按自己的训练计�
  * 按请求组装图 —— 🔴 不能进程级缓存：客户端可能带用户自己的 Key，
  * 缓存一次就会把第一个用户的客户端冻结给所有人。
  */
-function turnGraph(llm: LlmClient, now: () => Date = () => new Date()) {
+function turnGraph(llm: LlmClient, trace?: UsageTrace, now: () => Date = () => new Date()) {
+  const knowledgeHooks = {
+    usage: trace?.recorder,
+    surface: 'chat' as const,
+    retrieval: trace?.retrieval,
+    onKnowledge: trace ? (input: TraceKnowledge) => trace.markKnowledge(input) : undefined,
+    onCited: trace ? (chunkIds: string[]) => trace.markCited(chunkIds) : undefined,
+  };
   return buildTurnGraph({
     llm,
     persistWorkout,
     appendWorkout: appendWorkoutCard,
     computeHook: volumeHookFor,
-    assess: (input) => assessRecord(input, { llm }),
+    assess: (input) => assessRecord(input, { llm, usage: trace?.recorder, retrieval: trace?.retrieval }),
     answerKnowledge: (input) =>
-      answerKnowledge({ user_id: input.user_id, query: input.query, llm }),
-    answerPlan: (input) => answerPlan(input, { llm }),
+      answerKnowledge({
+        user_id: input.user_id,
+        query: input.query,
+        llm,
+        ...knowledgeHooks,
+      }),
+    answerPlan: (input) =>
+      answerPlan(input, {
+        llm,
+        knowledge: (knowledgeInput) =>
+          answerKnowledge({ ...knowledgeInput, ...knowledgeHooks, surface: 'plan' }),
+      }),
     bodyweightFor: (input) => bodyweightOn(input.user_id, input.date),
     recordWeight: (input) => saveWeight(input),
     applyEdit: (input) => applyEdit(input),
@@ -90,12 +110,25 @@ async function finish(input: {
 }
 
 export async function handleTurn(input: TurnInput, deps: TurnDeps = {}): Promise<TurnResponse> {
-  return withDeadline(deps.deadlineMs ?? TURN_DEADLINE_MS, (signal) =>
-    runTurn(input, bindSignal(deps.llm ?? createLlmClient(), signal)),
-  );
+  const trace = deps.trace;
+  try {
+    const response = await withDeadline(deps.deadlineMs ?? TURN_DEADLINE_MS, (signal) =>
+      runTurn(
+        input,
+        bindSignal(deps.llm ?? createLlmClient(undefined, { usage: trace?.recorder }), signal),
+        trace,
+      ),
+    );
+    if (trace) await trace.finish(response).catch(() => undefined);
+    return response;
+  } catch (error) {
+    // 失败也要把已经花掉的调用记下来；埋点绝不能盖住原始错误
+    if (trace) await trace.finish(null).catch(() => undefined);
+    throw error;
+  }
 }
 
-async function runTurn(input: TurnInput, llm: LlmClient): Promise<TurnResponse> {
+async function runTurn(input: TurnInput, llm: LlmClient, trace?: UsageTrace): Promise<TurnResponse> {
   const user_id = input.user_id;
 
   // 已有会话先校验归属；新会话等这一轮真成功了再建 —— 失败不留空会话
@@ -172,7 +205,7 @@ async function runTurn(input: TurnInput, llm: LlmClient): Promise<TurnResponse> 
     const today = toLocalDate(now);
     const pending_context = await pendingContextForExtraction({ user_id, today });
 
-    const final = await turnGraph(llm, () => now).invoke({
+    const final = await turnGraph(llm, trace, () => now).invoke({
       message: input.message,
       user_id,
       history,

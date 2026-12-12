@@ -1,6 +1,5 @@
 import type { AssessmentCandidate } from '../assessment/types.js';
-import type { Citation } from '../contracts/assessment.js';
-import type { KnowledgeCard, KnowledgeClaim } from '../contracts/turn.js';
+import type { KnowledgeCard } from '../contracts/turn.js';
 import { ragConfig } from '../assessment/types.js';
 import { verifyClaims } from '../assessment/verify.js';
 import type { RetrieveResult } from '../assessment/repo.js';
@@ -11,8 +10,10 @@ import type { UsageRecorder } from '../llm/usage.js';
 import { createEmbeddingClient } from '../kb/embedding.js';
 import { createRerankClient } from '../kb/rerank.js';
 import { createAssessmentRepo, retrieveKnowledge, withDeadline, ASSESSMENT_DEADLINE_MS } from '../services/assessment.js';
+import type { RetrievalLogger } from '../services/retrieval-store.js';
+import type { TraceKnowledge } from '../services/usage-store.js';
 import { draftKnowledge } from './draft.js';
-import { assembleKnowledge } from './assemble.js';
+import { assembleKnowledge, type AssembledKnowledge } from './assemble.js';
 import { KNOWLEDGE_NO_SOURCE_SYSTEM, knowledgeNoSourceInput } from './prompts.js';
 
 /**
@@ -39,6 +40,14 @@ export interface KnowledgeInput {
   usage?: UsageRecorder;
   /** 本次请求用的模型客户端；不传就按服务端配置新建一个 */
   llm?: LlmClient;
+  /** 检索来源：用户知识问答（chat）或计划里的合成查询（plan） */
+  surface?: 'chat' | 'plan';
+  /** 检索漏斗埋点；不传就不落库 */
+  retrieval?: RetrievalLogger;
+  /** 知识链路的结论 —— 由调用方落进 turn_metric */
+  onKnowledge?: (input: TraceKnowledge) => void;
+  /** 最终被引用的 chunk id —— 由调用方回填 retrieval_candidate.cited */
+  onCited?: (chunkIds: string[]) => void;
 }
 
 /**
@@ -46,10 +55,16 @@ export interface KnowledgeInput {
  * 不传记录器时仍然走 `retrieveKnowledge` —— 线上不重复造一份。
  */
 function retrieveWithUsage(input: KnowledgeInput): Promise<RetrieveResult> {
-  if (!input.usage) return retrieveKnowledge({ user_id: input.user_id, query: input.query });
+  const retrieval = input.retrieval;
+  const surface = input.surface ?? 'chat';
+  if (!input.usage) {
+    return retrieveKnowledge({ user_id: input.user_id, query: input.query, retrieval, surface });
+  }
   return createAssessmentRepo({
     embedder: createEmbeddingClient(undefined, { usage: input.usage }),
     reranker: createRerankClient(undefined, { usage: input.usage }),
+    retrieval,
+    surface,
   }).retrieve({ user_id: input.user_id, query: input.query });
 }
 
@@ -63,6 +78,15 @@ function noSourceCard(answer: string, notice: string, knowledgeDisabled = false)
     no_source_notice: notice,
     knowledge_disabled: knowledgeDisabled,
   };
+}
+
+/** 无源原因只落枚举，不落文案 —— 后台按原因分组，不看用户问了什么 */
+function markNoSource(input: KnowledgeInput, reason: string, knowledgeDisabled = false): void {
+  input.onKnowledge?.({
+    has_source: false,
+    knowledge_disabled: knowledgeDisabled,
+    no_source_reason: reason,
+  });
 }
 
 async function generalAnswer(llm: LlmClient, query: string): Promise<string> {
@@ -83,7 +107,7 @@ function assemble(
   claims: { claim: string; source_index: number | null }[],
   checks: { supported: boolean; quote: string; quote_start: number | null; quote_end: number | null }[],
   candidates: AssessmentCandidate[],
-): { knowledgeClaims: KnowledgeClaim[]; citations: Citation[] } | null {
+): AssembledKnowledge | null {
   return assembleKnowledge({
     claims,
     checks,
@@ -99,6 +123,7 @@ export async function answerKnowledge(input: KnowledgeInput): Promise<KnowledgeC
     );
   } catch (e) {
     rethrowIfLlmConfig(e);
+    markNoSource(input, 'retrieval_error');
     return noSourceCard(FALLBACK_ANSWER, KNOWLEDGE_RETRIEVAL_FAILURE_NOTICE);
   }
 }
@@ -108,23 +133,28 @@ async function run(input: KnowledgeInput, llm: LlmClient): Promise<KnowledgeCard
   try {
     retrieved = await retrieveWithUsage(input);
   } catch {
+    markNoSource(input, 'retrieval_error');
     return noSourceCard(await generalAnswer(llm, input.query), KNOWLEDGE_RETRIEVAL_FAILURE_NOTICE);
   }
   if (retrieved.status === 'error') {
+    markNoSource(input, 'retrieval_error');
     return noSourceCard(await generalAnswer(llm, input.query), KNOWLEDGE_RETRIEVAL_FAILURE_NOTICE);
   }
   // 没有授权平台 ≠ 库是空的：直接说清楚怎么开启，不消耗模型调用
   if (retrieved.meta.knowledge_disabled) {
+    markNoSource(input, 'knowledge_disabled', true);
     return noSourceCard(KNOWLEDGE_DISABLED_ANSWER, KNOWLEDGE_DISABLED_NOTICE, true);
   }
 
   const candidates = retrieved.candidates;
   if (candidates.length === 0) {
+    markNoSource(input, 'no_candidate');
     return noSourceCard(await generalAnswer(llm, input.query), KNOWLEDGE_NO_SOURCE_NOTICE);
   }
 
   const { draft } = await draftKnowledge(llm, input.query, candidates);
   if (!draft) {
+    markNoSource(input, 'draft_invalid');
     return noSourceCard(await generalAnswer(llm, input.query), KNOWLEDGE_NO_SOURCE_NOTICE);
   }
 
@@ -150,8 +180,16 @@ async function run(input: KnowledgeInput, llm: LlmClient): Promise<KnowledgeCard
     candidates,
   );
   if (!assembled) {
+    markNoSource(input, 'gate2_reject');
     return noSourceCard(await generalAnswer(llm, input.query), KNOWLEDGE_NO_SOURCE_NOTICE);
   }
+
+  input.onKnowledge?.({
+    has_source: true,
+    knowledge_disabled: false,
+    no_source_reason: null,
+  });
+  input.onCited?.(assembled.citedChunkIds);
 
   return {
     kind: 'knowledge',
