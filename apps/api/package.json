@@ -17,6 +17,7 @@
     "kb:eval:check": "node evals/claim-type/check-dataset.mjs",
     "kb:eval": "node --env-file-if-exists=../../.env evals/claim-type/run-eval.mjs",
     "rag:check": "node --env-file-if-exists=../../.env --import tsx src/rag/check.ts",
+    "usage:check": "node --env-file-if-exists=../../.env --import tsx src/rag/usage-check.ts",
     "rag:smoke": "node --env-file-if-exists=../../.env --import tsx src/rag/smoke.ts",
     "rag:eval:queries": "node --env-file-if-exists=../../.env --import tsx evals/rag/generate-queries.ts",
     "rag:eval": "node --env-file-if-exists=../../.env --import tsx evals/rag/eval.ts",
