@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, date, index, integer, jsonb, pgTable, real, text, timestamp, uniqueIndex, uuid, vector } from 'drizzle-orm/pg-core';
+import { boolean, date, index, integer, jsonb, numeric, pgTable, real, text, timestamp, uniqueIndex, uuid, vector } from 'drizzle-orm/pg-core';
 
 /** 探针表 —— 证明 vector 扩展与 HNSW 索引建得起来。不要删。 */
 export const smoke = pgTable('smoke', {
@@ -439,4 +439,135 @@ export const citation = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('citation_assessment_index').on(t.assessmentId)],
+);
+
+/**
+ * 一次模型调用 —— 用量与成本的唯一持久化来源。
+ *
+ * `trace_id` 串起一轮对话 / 一次评估；`input_tokens` / `output_tokens` 为 null
+ * 表示 provider 没回这个数，**不当 0**；`cost_cny` 为 null 表示认不出模型，**不猜**。
+ * `key_source` 区分平台 Key 与用户自带 Key：后台的「总成本」只汇总 platform。
+ */
+export const llmCall = pgTable(
+  'llm_call',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    traceId: uuid('trace_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    stage: text('stage').notNull(), // 'llm' | 'embedding' | 'rerank'
+    label: text('label').notNull(), // intent / draft_knowledge / verify_citation / generate
+    model: text('model').notNull(),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    costCny: numeric('cost_cny', { precision: 14, scale: 6 }),
+    priceVersion: text('price_version'),
+    keySource: text('key_source').notNull(), // 'platform' | 'user'
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('llm_call_created_index').on(t.createdAt),
+    index('llm_call_user_created_index').on(t.userId, t.createdAt),
+    index('llm_call_trace_index').on(t.traceId),
+  ],
+);
+
+/**
+ * 一次检索 —— 召回 / 重排 / 入选的漏斗入口。
+ *
+ * 🔴 只存 `query_hash`，**不存 query 原文**：后台看的是分布，不是用户的问话。
+ * `surface` 区分用户知识问答（chat）、计划里的合成查询（plan）与评估链路（assessment）。
+ */
+export const retrievalRun = pgTable(
+  'retrieval_run',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    traceId: uuid('trace_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    surface: text('surface').notNull(), // 'chat' | 'plan' | 'assessment'
+    queryHash: text('query_hash').notNull(), // sha256，不存原话
+    embeddingModel: text('embedding_model').notNull(),
+    rerankModel: text('rerank_model').notNull(),
+    rerankDegraded: boolean('rerank_degraded').notNull(),
+    recalledCount: integer('recalled_count').notNull(),
+    selectedCount: integer('selected_count').notNull(),
+    knowledgeDisabled: boolean('knowledge_disabled').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('retrieval_run_created_index').on(t.createdAt),
+    index('retrieval_run_trace_index').on(t.traceId),
+  ],
+);
+
+/**
+ * 一次检索的一条候选 —— 效果分析的最小单位。
+ *
+ * `selected` 是「进了 topN」；`cited` 是「最终被回答引用」。
+ * 片 / 源被下架时置空、行保留：历史效果不能因为内容删除而消失。
+ */
+export const retrievalCandidate = pgTable(
+  'retrieval_candidate',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => retrievalRun.id, { onDelete: 'cascade' }),
+    chunkId: uuid('chunk_id').references(() => knowledgeChunk.id, { onDelete: 'set null' }),
+    sourceId: uuid('source_id').references(() => knowledgeSource.id, { onDelete: 'set null' }),
+    similarity: real('similarity').notNull(),
+    rerankScore: real('rerank_score').notNull(),
+    vectorRank: integer('vector_rank').notNull(),
+    rerankRank: integer('rerank_rank'),
+    selected: boolean('selected').notNull(),
+    cited: boolean('cited').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('retrieval_candidate_run_index').on(t.runId),
+    index('retrieval_candidate_source_created_index').on(t.sourceId, t.createdAt),
+    index('retrieval_candidate_chunk_created_index').on(t.chunkId, t.createdAt),
+  ],
+);
+
+/**
+ * 一轮对话 / 一次评估 —— AIPM 看板的事实表。
+ *
+ * `cited_chunk_ids` 目前只由知识问答链路回填；评估链路的引用继续看 `citation`。
+ * `outcome` 记整轮结果，`latency_ms` 是整轮耗时；逐调用延迟留到后续切片。
+ */
+export const turnMetric = pgTable(
+  'turn_metric',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    traceId: uuid('trace_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    conversationId: uuid('conversation_id').references(() => conversation.id, { onDelete: 'set null' }),
+    turnId: text('turn_id'),
+    assessmentId: uuid('assessment_id').references(() => assessment.id, { onDelete: 'set null' }),
+    intent: text('intent'),
+    cardKind: text('card_kind'),
+    surface: text('surface').notNull(), // 'turn' | 'assessment'
+    hasSource: boolean('has_source'),
+    knowledgeDisabled: boolean('knowledge_disabled'),
+    noSourceReason: text('no_source_reason'), // 仅知识问答；评估看 assessment.pipeline_meta
+    citedChunkIds: uuid('cited_chunk_ids').array().notNull().default([]),
+    outcome: text('outcome').notNull(), // 'ok' | 'error'
+    latencyMs: integer('latency_ms'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    usageIncomplete: boolean('usage_incomplete').notNull().default(false),
+    costCny: numeric('cost_cny', { precision: 14, scale: 6 }),
+    llmCalls: integer('llm_calls').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('turn_metric_trace_unique').on(t.traceId),
+    index('turn_metric_user_created_index').on(t.userId, t.createdAt),
+  ],
 );

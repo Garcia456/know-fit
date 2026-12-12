@@ -13,6 +13,8 @@
  *   8. 档案 / 体重历史 / 恢复提示的表与列（0007）
  *   9. 邮箱验证 / 免费额度 / 自带 Key 的列与表，且 Key 没有明文（0017–0019）
  *  10. 注册验证码表（0020）—— 没有它注册接口发不出码，账号也建不出来
+ *  11. 休息日 / 待补记录 / 补记提示的列与部分唯一索引（0021）
+ *  12. 用量埋点四张表与关键列（0023）—— 缺了它们，后台看板没有数据源
  *
  * 为什么第 2 条不能省：第 1 条只证明「扩展装上了」，
  * 而项目真正依赖的是 HNSW 索引能不能建 ——
@@ -273,6 +275,39 @@ try {
     ok('recovery_nudge 的两个部分唯一索引都在（补全/断流按 session，补记按 target_date）');
   } else {
     bad('recovery_nudge 缺部分唯一索引 —— 0021 迁移没跑：pnpm db:migrate');
+  }
+
+  // 12. 用量埋点 —— 0023：四张表与关键列
+  const telemetryTables = ['llm_call', 'retrieval_run', 'retrieval_candidate', 'turn_metric'];
+  const telemetry = await client.query(
+    `SELECT table_name, column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = ANY($1)`,
+    [telemetryTables],
+  );
+  const telemetryCols = new Set(telemetry.rows.map((r) => `${r.table_name}.${r.column_name}`));
+  const needTelemetry = [
+    'llm_call.trace_id',
+    'llm_call.stage',
+    'llm_call.input_tokens',
+    'llm_call.cost_cny',
+    'llm_call.key_source',
+    'retrieval_run.trace_id',
+    'retrieval_run.query_hash',
+    'retrieval_run.surface',
+    'retrieval_candidate.run_id',
+    'retrieval_candidate.chunk_id',
+    'retrieval_candidate.selected',
+    'retrieval_candidate.cited',
+    'turn_metric.trace_id',
+    'turn_metric.cited_chunk_ids',
+    'turn_metric.outcome',
+    'turn_metric.cost_cny',
+  ];
+  const missingTelemetry = needTelemetry.filter((c) => !telemetryCols.has(c));
+  if (missingTelemetry.length > 0) {
+    bad(`用量埋点缺表或列：${missingTelemetry.join('、')} —— 0023 迁移没跑：pnpm db:migrate`);
+  } else {
+    ok('llm_call / retrieval_run / retrieval_candidate / turn_metric 四张表与关键列都在');
   }
 } finally {
   await client.end();

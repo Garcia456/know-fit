@@ -162,6 +162,13 @@
       "when": 1796400000000,
       "tag": "0022_default_rpe",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796428800000,
+      "tag": "0023_telemetry",
+      "breakpoints": true
     }
   ]
 }
